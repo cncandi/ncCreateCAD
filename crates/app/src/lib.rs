@@ -59,6 +59,7 @@ mod plugins;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_store;
 mod select;
+mod screen_keys;
 mod side;
 mod tabs;
 mod tablet;
@@ -66,7 +67,6 @@ mod sim;
 mod sketch_mode;
 mod sketch3d;
 mod spline_ui;
-mod task_pane;
 mod splash;
 mod state;
 #[cfg(not(target_arch = "wasm32"))]
@@ -136,6 +136,7 @@ pub fn run() {
         .init_resource::<sketch_mode::ClickTimer>()
         .add_systems(First, units::sync)
         .add_systems(PreUpdate, part_mode::keypad.after(bevy::input::InputSystems))
+        .add_systems(PreUpdate, screen_keys::catch.after(bevy_egui::EguiPreUpdateSet::ProcessInput).before(bevy_egui::EguiPreUpdateSet::BeginPass))
         .add_plugins(looks::plugin)
         .init_resource::<perf::Motion>()
         .add_systems(Update, (perf::detect, perf::watch.after(camera::navigate), perf::light_edges.after(perf::watch)))

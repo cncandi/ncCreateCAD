@@ -134,9 +134,11 @@ export function fullscreen() {
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
 // The text field egui types through: with "none", no screen keyboard comes
-// up for it (the app's number pad types instead).
+// up for it (the app's own keyboard types instead).
 export function soft_keyboard(on) {
-  document.getElementById("egui_text_agent")?.setAttribute("inputmode", on ? "text" : "none");
+  const agent = document.getElementById("egui_text_agent");
+  const mode = on ? "text" : "none";
+  if (agent && agent.inputMode !== mode) agent.inputMode = mode;
 }
 // As JSON, ["name", "text", "when"], or "" when nothing was kept.
 export function kept() {

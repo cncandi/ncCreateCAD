@@ -300,7 +300,10 @@ impl Surf {
         let far = |f: &Frame| at.iter().map(|p| p.distance(f.o)).fold(1.0, f64::max);
         match (self, o) {
             (Surf::Plane { f }, Surf::Plane { f: g }) => {
-                let l = far(f).max(far(g));
+                // (Small ends of two bands, turned a hair from each other, are
+                // one where they are: it is not asked a millimetre away.)
+                let near = |f: &Frame| if at.is_empty() { 1.0 } else { at.iter().map(|p| p.distance(f.o)).fold(0.1, f64::max) };
+                let l = near(f).max(near(g));
                 let c = f.z.dot(g.z);
                 let own = [f.o];
                 let ok = f.z.cross(g.z).length() * l < ON && (if at.is_empty() { &own[..] } else { at }).iter().all(|p| (self.sd(*p) - o.sd(*p) * c.signum()).abs() < ON);

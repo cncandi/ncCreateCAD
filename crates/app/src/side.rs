@@ -37,6 +37,25 @@ pub fn toggle(cad: &mut Cad) {
     cad.hover = None;
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How much wider the rows were than the panel.
+    pub static OVER: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// What is in a side panel. A row wider than the panel is cut off; it would
+/// widen the panel, and in every frame again.
+pub fn inside<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let r = ui.available_rect_before_wrap();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    let out = add(&mut child);
+    #[cfg(test)]
+    OVER.set(child.min_rect().right() - r.right());
+    ui.advance_cursor_after_rect(r);
+    out
+}
+
 /// Its row in the View menus.
 pub fn menu_row(ui: &mut egui::Ui, cad: &mut Cad) {
     let text = if is_shown(cad) { "Hide Side Panel   F9" } else { "Show Side Panel   F9" };

@@ -484,7 +484,7 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
                     }
                 });
             });
-            note(ui, "For fingers on a touch screen: bigger buttons, a touch toolbar and a number pad. While a sketch tool draws, the finger aims with a magnifier and clicks where it is lifted; a finger on a sketch point or line drags it. Two fingers move and zoom the view. A stylus works as a mouse. Auto turns it on in the browser of a tablet or phone.");
+            note(ui, "For fingers on a touch screen: bigger buttons, a touch toolbar and a keyboard on the screen, with numbers or letters. While a sketch tool draws, the finger aims with a magnifier and clicks where it is lifted; a finger on a sketch point or line drags it. Two fingers move and zoom the view. A stylus works as a mouse. Auto turns it on in the browser of a tablet or phone.");
             if mendy_kernel::has_choice() {
                 head(ui, "Modeling kernel");
                 let names = ["OpenCASCADE (default)", "mendy-brep (experimental)"];

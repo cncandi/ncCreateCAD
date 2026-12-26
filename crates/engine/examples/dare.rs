@@ -120,6 +120,8 @@ fn main() {
         }
         return;
     }
+    // BASE=<file>: the part as ours made it, before anything is added.
+    if let Some(to) = std::env::var_os("BASE") { let mut b = vec![]; if y.write_step(&mut b).is_ok() { let _ = std::fs::write(to, b); } }
     let mut dice = Dice(seed * 7919 + name.len() as u64 * 31 + o.edges.len() as u64);
     let all: Vec<DVec3> = o.edges.iter().flat_map(|e| e.points.iter().copied()).collect();
     let (lo, hi) = all.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));

@@ -590,3 +590,50 @@ fn one_side_of_a_faceted_hole() {
         }
     }
 }
+
+/// The mouth of a bore in a round bar, cut in two by a groove across it: the
+/// two parts of its rim lie along one line, and their bands, longer than they
+/// are, must not lie over each other in the groove's gap.
+#[test]
+fn two_parts_of_one_rim() {
+    let cut = |a: &Solid, b: &topo::Body| Solid::from(boolean::combine(a.body(), b, boolean::Op::Cut).unwrap().body);
+    let bar = Solid::cylinder(30.0, DVec3::Z * 60.0).translate(DVec3::Z * -30.0);
+    let bored = cut(&bar, Solid::cylinder(8.0, DVec3::X * 40.0).body());
+    let s = cut(&bored, &make::block(DVec3::new(27.0, -20.0, -3.0), DVec3::new(35.0, 20.0, 3.0)));
+    // On both round faces, above the groove and below it.
+    let on = |p: DVec3| (p.truncate().length() - 30.0).abs() < 1e-4 && (p.y.hypot(p.z) - 8.0).abs() < 1e-4 && p.x > 0.0;
+    let e = picked(&s, &|e| on(mid(e)));
+    // (One of them comes in two pieces, where the bore's seam is.)
+    assert!((2..=4).contains(&e.len()), "{}", e.len());
+    let r = 1.0;
+    let both = s.fillet_edges(r, &e).unwrap();
+    let gone = s.volume() - both.volume();
+    // The share of the whole rim's round: by the wedge between the two walls
+    // along what the groove leaves of it.
+    let whole = bored.volume() - bored.fillet_edges(r, &picked(&bored, &|e| on(mid(e)))).unwrap().volume();
+    let n = 100_000;
+    let rim = |a: f64| DVec3::new((900.0 - 64.0 * a.cos().powi(2)).sqrt(), 8.0 * a.cos(), 8.0 * a.sin());
+    let [left, all] = (0..n).map(|k| [k, k + 1].map(|k| rim(k as f64 / n as f64 * 2.0 * PI))).fold([0.0; 2], |s, [p, q]| {
+        let turn = (p.truncate().extend(0.0) / 30.0).angle_between(-DVec3::new(0.0, p.y, p.z) / 8.0);
+        let w = p.distance(q) * ((turn / 2.0).tan() - turn / 2.0);
+        [s[0] + if p.z.abs() < 3.0 { 0.0 } else { w }, s[1] + w]
+    });
+    let want = whole * left / all;
+    assert!(both.is_valid() && (gone / want - 1.0).abs() < 0.02, "{gone}, about {want}");
+}
+
+/// The end of a boss, a segment of a circle on a wall: round where it stands
+/// out and filled in where it meets the wall. The round runs out over the end
+/// of what is filled in, and each is as it is without the other but there.
+#[test]
+fn a_segment_on_a_wall() {
+    let join = |a: &Solid, b: &topo::Body| Solid::from(boolean::combine(a.body(), b, boolean::Op::Join).unwrap().body);
+    let wall = Solid::from(make::block(DVec3::new(-130.0, -150.0, 300.0), DVec3::new(130.0, -20.0, 520.0)));
+    let s = join(&wall, Solid::cylinder(165.0, DVec3::Z * 120.0).translate(DVec3::Z * 337.0).body());
+    let on = |e: &Edge| { let p = mid(e); (p.z - 457.0).abs() < 1e-6 && p.y < -149.0 && p.x.abs() < 1.0 };
+    let e = picked(&s, &on);
+    assert_eq!(e.len(), 2);
+    let by = |e: &[Edge]| s.fillet_edges(1.0, e).unwrap().volume() - s.volume();
+    let (one, two, both) = (by(&e[..1]), by(&e[1..]), by(&e));
+    assert!(one * two < 0.0 && (one + two - both).abs() < 0.05, "{one} and {two}, but {both}");
+}

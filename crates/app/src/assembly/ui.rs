@@ -371,7 +371,7 @@ pub fn panel(ui: &mut egui::Ui, cad: &mut Cad) {
     if !crate::side::shown(cad, wanted) {
         return;
     }
-    egui::Panel::left("asm_panel").resizable(true).default_size(280.0).min_size(210.0).frame(egui::Frame::new().fill(Color32::from_rgb(250, 250, 251)).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
+    egui::Panel::left("asm_panel").resizable(true).default_size(280.0).min_size(210.0).frame(egui::Frame::new().fill(Color32::from_rgb(250, 250, 251)).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| crate::side::inside(ui, |ui| {
         if cad.asm.as_ref().is_some_and(|a| a.locked()) {
             ui.disable();
         }
@@ -420,7 +420,7 @@ pub fn panel(ui: &mut egui::Ui, cad: &mut Cad) {
             ui.spacing_mut().item_spacing.y = 1.0;
             tree(ui, cad);
         });
-    });
+    }));
 }
 
 /// What a click on a row asks for.

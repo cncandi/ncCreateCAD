@@ -372,7 +372,9 @@ impl Body {
         // Those that begin the same way, as a flat face beside a round one it
         // touches, part only further on.
         if (0..a.len()).any(|i| { let g = (a[(i + 1) % a.len()].0 - a[i].0).rem_euclid(TAU); g < 1e-4 || g > TAU - 1e-4 }) {
-            let h = (e.length() * 0.1).min(1e-2);
+            // (Not less for a very short one: that near they lie on each other
+            // but for what is lost in reckoning.)
+            let h = (e.length() * 0.1).clamp(1e-3, 1e-2);
             let b = round(h);
             if b.iter().all(|x| x.0.is_finite()) {
                 (a, same) = (b, (1e-9 / h).max(1e-6));

@@ -233,7 +233,6 @@ pub fn ui_system(
         isolate_corner(&ctx, vp, &mut cad);
     }
     if !compact && !recording {
-        crate::task_pane::buttons(&ctx, vp, &mut cad);
         crate::side::handle(&ctx, vp, &mut cad);
     }
     if assembly && cad.in_assembly() && !recording {
@@ -1336,8 +1335,8 @@ fn hint(cad: &Cad) -> String {
 // Left panel: FeatureManager / PropertyManager
 // ---------------------------------------------------------------------
 
-fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
-    egui::Panel::left("leftpanel").resizable(true).default_size(270.0).min_size(200.0).frame(egui::Frame::new().fill(TREE_BG).inner_margin(egui::Margin::same(0)).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| {
+pub fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
+    egui::Panel::left("leftpanel").resizable(true).default_size(270.0).min_size(200.0).frame(egui::Frame::new().fill(TREE_BG).inner_margin(egui::Margin::same(0)).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| crate::side::inside(ui, |ui| {
         let wanted = pm_wanted(cad);
         if !wanted {
             cad.left_tree = false;
@@ -1398,7 +1397,7 @@ fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
                 sketch_pm(ui, cad);
             }
         });
-    });
+    }));
 }
 
 /// Is there something for the PropertyManager to show?
@@ -5954,6 +5953,7 @@ fn numeric_box(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
                     if typing {
                         let mut text = ts.typed[i].clone().unwrap_or_else(|| shown(i));
                         let r = ui.add(egui::TextEdit::singleline(&mut text).id(ids[i]).desired_width(76.0).font(FontId::monospace(13.0)).lock_focus(true));
+                        crate::screen_keys::hint(&r, "0");
                         if r.changed() {
                             ts.typed[i] = Some(text.clone());
                             ts.typed_field = i;
@@ -6024,6 +6024,7 @@ fn modify_box(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
             let (mut held, mut typed) = (false, false);
             ui.horizontal(|ui| {
                 let resp = ui.add(egui::TextEdit::singleline(&mut text).desired_width(200.0).font(FontId::monospace(14.0)));
+                crate::screen_keys::hint(&resp, "0");
                 edit_id = Some(resp.id);
                 held = resp.has_focus() && !resp.gained_focus();
                 typed = resp.changed();

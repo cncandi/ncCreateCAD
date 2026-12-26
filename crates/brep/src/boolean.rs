@@ -1754,10 +1754,34 @@ fn looseness(a: &Body, b: &Body) -> f64 {
 
 /// Faces of no width, whose two edges lie on each other, taken out: the edges
 /// are one there. (Where two cuts end almost, but not quite, at one place.)
+/// One that goes out along some edges and back along others is closed two
+/// edges at a time, each where it turns back.
 fn zipped(mut m: Made) -> Made {
-    let flat = |f: &F| -> Option<[Co; 2]> {
+    let flat = |f: &F, uses: &HashMap<*const Edg, usize>| -> Option<(usize, [Co; 2])> {
         let [l] = &f.loops[..] else { return None };
-        let [c, d] = &l[..] else { return None };
+        let n = l.len();
+        if n == 2 {
+            return Some((0, pair(f, &l[0], &l[1])?));
+        }
+        // A cut into the face that is gone back along at once is none. (But
+        // the seam that ends at a pole is.)
+        let plane = matches!(f.s, Surf::Plane { .. });
+        if let Some(i) = (0..n).find(|&i| {
+            let (c, d) = (&l[i], &l[(i + 1) % n]);
+            Arc::ptr_eq(&c.e, &d.e) && c.fwd != d.fwd && !c.e.closed() && (plane || uses[&Arc::as_ptr(&c.e)] > 2)
+        }) {
+            return Some((i, [l[i].clone(), l[(i + 1) % n].clone()]));
+        }
+        if n % 2 == 1 || f.props().area().abs() > ON * l.iter().map(|c| c.e.length()).sum::<f64>() {
+            return None;
+        }
+        (0..n).find_map(|i| {
+            let (c, d) = (&l[i], &l[(i + 1) % n]);
+            (c.from().p.distance(d.to().p) < 1e-9).then_some(())?;
+            Some((i, pair(f, c, d)?))
+        })
+    };
+    fn pair(f: &F, c: &Co, d: &Co) -> Option<[Co; 2]> {
         if c.e.closed() || d.e.closed() {
             return None;
         }
@@ -1767,9 +1791,20 @@ fn zipped(mut m: Made) -> Made {
         }
         let on = |a: &Edg, b: &Edg| (1..8).all(|k| b.near(a.c.p(a.a + (a.b - a.a) * k as f64 / 8.0)).1 < ON);
         (on(&c.e, &d.e) && on(&d.e, &c.e)).then(|| [c.clone(), d.clone()])
-    };
-    while let Some((i, [c, d])) = m.body.faces.iter().enumerate().find_map(|(i, f)| Some((i, flat(f)?))) {
-        m.body.faces.remove(i);
+    }
+    loop {
+        let mut uses: HashMap<*const Edg, usize> = HashMap::default();
+        for c in m.body.faces.iter().flat_map(|f| f.cos()) {
+            *uses.entry(Arc::as_ptr(&c.e)).or_default() += 1;
+        }
+        let Some((i, (k, [c, d]))) = m.body.faces.iter().enumerate().find_map(|(i, f)| Some((i, flat(f, &uses)?))) else { break };
+        let f = m.body.faces.remove(i);
+        let n = f.loops[0].len();
+        if n > 2 {
+            // What is left of it, without the two.
+            let left = (2..n).map(|j| f.loops[0][(k + j) % n].clone()).collect();
+            m.body.faces.insert(i, face_id(f.id, f.s.clone(), f.flip, vec![left]));
+        }
         for f in &mut m.body.faces {
             if !Arc::ptr_eq(&c.e, &d.e) && f.cos().any(|x| Arc::ptr_eq(&x.e, &d.e)) {
                 // What went on along the one goes along the other now.
@@ -1941,4 +1976,63 @@ fn shell_fits(parts: &[(Body, Bbox, i32)], i: usize) -> Res<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::make;
+
+    fn made(faces: Vec<F>) -> Body {
+        let m = zipped(Made { body: Body::new(faces), loose: 0, from: vec![] });
+        assert_eq!((sound(&m.body), m.body.faces.len()), (Ok(()), 6));
+        assert!((m.body.volume() - 24.0).abs() < 1e-9);
+        m.body
+    }
+
+    #[test]
+    fn a_cut_gone_back_along_is_none() {
+        let mut faces = make::block(DVec3::ZERO, DVec3::new(2.0, 3.0, 4.0)).faces;
+        let f = faces[1].clone();
+        let mut l = f.loops[0].clone();
+        let (a, b, c) = (l[0].from().clone(), vert(DVec3::new(1.0, 1.0, 4.0)), vert(DVec3::new(1.0, 2.0, 4.0)));
+        let (d, e) = (line_edge(&a, &b), line_edge(&b, &c));
+        l.splice(0..0, [Co::new(&d, true), Co::new(&e, true), Co::new(&e, false), Co::new(&d, false)]);
+        faces[1] = face(f.s.clone(), f.flip, vec![l]);
+        assert_eq!(made(faces).faces[1].cos().count(), 4);
+    }
+
+    #[test]
+    fn a_face_of_no_width_in_four_edges() {
+        let mut faces = make::block(DVec3::ZERO, DVec3::new(2.0, 3.0, 4.0)).faces;
+        // One edge in two halves, not the same ones for the faces beside it.
+        let old = faces[1].loops[0][0].clone();
+        let (a, b) = (old.from().clone(), old.to().clone());
+        let mid = vert((a.p + b.p) * 0.5);
+        let halves = || [line_edge(&a, &mid), line_edge(&mid, &b)];
+        let (x, y) = (halves(), halves());
+        for (n, f) in faces.iter_mut().enumerate() {
+            let e = if n == 1 { &x } else { &y };
+            let swap = |c: &Co| -> Vec<Co> {
+                if !Arc::ptr_eq(&c.e, &old.e) { vec![c.clone()] } else if c.fwd == old.fwd { vec![Co::new(&e[0], true), Co::new(&e[1], true)] } else { vec![Co::new(&e[1], false), Co::new(&e[0], false)] }
+            };
+            *f = face(f.s.clone(), f.flip, vec![f.loops[0].iter().flat_map(swap).collect()]);
+        }
+        let thin = vec![Co::new(&y[0], true), Co::new(&y[1], true), Co::new(&x[1], false), Co::new(&x[0], false)];
+        faces.push(face(faces[1].s.clone(), false, vec![thin]));
+        assert!(Body::new(faces.clone()).closed());
+        made(faces);
+    }
+
+    #[test]
+    fn two_small_ends_turned_a_hair_are_one() {
+        let at = [DVec3::ZERO, DVec3::new(0.1, 0.0, 0.0), DVec3::new(0.0, 0.1, 0.0)];
+        let turned = |a: f64| Surf::plane(DVec3::ZERO, DVec3::new(a.sin(), 0.0, a.cos()));
+        let flat = Surf::plane(DVec3::ZERO, DVec3::Z);
+        assert_eq!(flat.same(&turned(8e-6), &at), Some(true));
+        assert_eq!(flat.same(&turned(1e-4), &at), None);
+        // A millimetre away they part by more than counts.
+        assert_eq!(flat.same(&turned(8e-6), &[at[1] * 10.0]), None);
+        assert_eq!(flat.same(&turned(8e-6), &[]), None);
+    }
 }

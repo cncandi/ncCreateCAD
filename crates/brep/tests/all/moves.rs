@@ -150,6 +150,26 @@ fn a_clip_round_a_rib() {
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
+/// The flat end of a bent sheet taken away, where an arc comes into it
+/// smoothly: the arc goes on, round the bend as well.
+#[test]
+fn an_arc_that_goes_on_round_a_bend() {
+    let bad = &mut vec![];
+    let bent = |x: f64, z: f64, r: f64| {
+        let c = Solid::cube(DVec3::new(-20.0, 0.0, -25.0), DVec3::new(x, 50.0, z));
+        let e: Vec<Edge> = c.iter_edge().filter(|e| mid(e).distance(DVec3::new(x, 25.0, z)) < 1e-9).map(|e| e.share()).collect();
+        c.fillet_edges(r, &e).unwrap()
+    };
+    let sheet = (&bent(22.0, 0.0, 2.0) - &bent(21.0, -1.0, 1.0)).build().unwrap();
+    let arc = Solid::cylinder(99.0, DVec3::Z * 60.0).translate(DVec3::new(0.0, -79.0, -40.0));
+    let want = (&sheet - &arc).build().unwrap();
+    let cut = (&want - &Solid::cube(DVec3::new(0.0, -5.0, -40.0), DVec3::new(30.0, 20.0, 10.0))).build().unwrap().clean().unwrap();
+    let end = cut.iter_face().filter(|f| { let c = f.center(); (c.y - 20.0).abs() < 1e-9 && c.x > 0.0 }).map(|f| f.id()).collect::<Vec<_>>();
+    assert_eq!(end.len(), 1);
+    is(bad, "the end", one(cut.delete_faces(&end)), want.volume());
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// A bend taken away where a tab goes on beyond one of its ends: the corner
 /// there belongs to the tab as well and stays, and the sharp one is new.
 #[test]

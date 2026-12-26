@@ -4,6 +4,7 @@
 //! that one of its faces bounds.
 
 use crate::boolean::{Made, Op, combine, sound};
+use crate::curve::Curve;
 use crate::make::{Res, block};
 use crate::math::*;
 use crate::sheets;
@@ -40,7 +41,7 @@ pub fn closed_up_by(b: &Body, ids: &[u64], ops: &[Op]) -> Res<Made> {
         // one surface after the other, else by all at once.
         // (The first of them does mostly; the others at the same time then.)
         let v = at.volume();
-        let ways = [(0.07, false), (0.07, true), (1.3, false), (1.3, true)];
+        let ways = [(0.07, false), (0.07, true), (1.3, false), (1.3, true), (0.3, true)];
         let tried = |ways: &[(f64, bool)]| {
             let all: Vec<(f64, bool, Op)> = ways.iter().flat_map(|w| ops.iter().map(|op| (w.0, w.1, *op))).collect();
             let made = crate::many::spread(&all, |(room, at_once, op)| without(&at, &group, &around, *op, *room, *at_once).ok());
@@ -108,11 +109,26 @@ fn without(b: &Body, group: &HashSet<usize>, around: &[usize], op: Op, room: f64
         let (lo, hi) = if let Surf::Sheet(_) = f.s { (DVec2::ZERO, DVec2::ZERO) } else { corners.iter().map(|p| f.s.uv(*p)).fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(a, b), q| (a.min(q), b.max(q))) };
         tools.push(sheets::past(&f.s, lo, hi, by));
     }
+    // Where two of them go on from each other smoothly they only touch further
+    // on: no cut is found there, and what lies in the corner between them would
+    // hang together with what lies outside of it.
+    let ends: Vec<DVec3> = group.iter().flat_map(|i| b.faces[*i].cos()).map(|c| c.from().p).collect();
+    let mut touch: Vec<E> = vec![];
+    for u in if at_once { b.uses() } else { Default::default() }.values() {
+        let [i, j] = u[..] else { continue };
+        let e = &b.co(i).e;
+        let Curve::Line { .. } = e.c else { continue };
+        let smooth = || b.faces[i.0].normal(e.mid()).dot(b.faces[j.0].normal(e.mid())) > 1.0 - 1e-9;
+        if around.contains(&i.0) && around.contains(&j.0) && e.v.iter().any(|v| ends.iter().any(|p| p.distance(v.p) < 1e-6)) && smooth() {
+            let l = 2.0 * x.bbox().size();
+            touch.push(edge(e.c.clone(), e.a - l, e.b + l, vert(e.c.p(e.a - l)), vert(e.c.p(e.b + l))));
+        }
+    }
     let of: HashMap<u64, u64> = held.from.iter().map(|p| (p[0], p[1])).collect();
     let tools: Vec<Body> = tools.into_iter().map(|t| Body::new(vec![t])).collect();
     // (One after the other: only those that one of its faces bounds go on.)
     let sought: HashSet<u64> = of.iter().filter(|x| gone.contains(x.1)).map(|x| *x.0).collect();
-    let (rooms, from) = if at_once { sheets::arranged(&held.body, &tools)? } else { sheets::pieces_with(&held.body, &tools, Some(&sought)) };
+    let (rooms, from) = if at_once { sheets::arranged(&held.body, &tools, &touch)? } else { sheets::pieces_with(&held.body, &tools, Some(&sought)) };
     let from: HashMap<u64, u64> = from.into_iter().filter_map(|p| of.get(&p[1]).map(|o| (p[0], *o))).collect();
     let walls: HashSet<u64> = x.faces.iter().map(|f| f.id).collect();
     let mut made = Made { body: b.clone(), from: b.faces.iter().map(|f| [f.id, f.id]).collect(), loose: 0 };

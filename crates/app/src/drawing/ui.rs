@@ -973,7 +973,7 @@ fn keyboard(ctx: &egui::Context, dwg: &mut Dwg, act: &mut Act) {
 
 fn side_panel(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, kernel: &Kernel) {
     let _ = kernel;
-    egui::Panel::left("dwg_left").resizable(true).default_size(270.0).min_size(200.0).frame(egui::Frame::new().fill(Color32::from_rgb(250, 250, 251)).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
+    egui::Panel::left("dwg_left").resizable(true).default_size(270.0).min_size(200.0).frame(egui::Frame::new().fill(Color32::from_rgb(250, 250, 251)).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| crate::side::inside(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("dwg_pm").auto_shrink([false, false]).show(ui, |ui| {
             tree(ui, dwg);
             ui.add_space(6.0);
@@ -984,7 +984,7 @@ fn side_panel(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, kernel: &Kernel) 
                 _ => sheet_properties(ui, dwg),
             }
         });
-    });
+    }));
 }
 
 fn tree(ui: &mut egui::Ui, dwg: &mut Dwg) {

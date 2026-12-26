@@ -310,6 +310,7 @@ fn table_window(ctx: &egui::Context, cad: &mut Cad) {
                         let shown = row.cells.get(c).cloned().unwrap_or_default();
                         let buf = cad.cfg.bufs.entry((r, c)).or_insert(shown.clone());
                         let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(90.0).background_color(if on { ACTIVE } else { Color32::WHITE }));
+                        crate::screen_keys::hint(&resp, buf);
                         if resp.lost_focus() && *buf != shown {
                             let v = buf.clone();
                             begin(cad);

@@ -83,6 +83,7 @@ fn cell(ui: &mut egui::Ui, cad: &mut Cad, rect: egui::Rect, key: &str, shown: &s
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("cell", key.to_string())).max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let edit = egui::TextEdit::singleline(&mut text).id(cell_id(key)).frame(egui::Frame::new()).margin(egui::Margin::same(0)).hint_text(hint.to_string()).desired_width(inner.width());
     let r = child.add(edit);
+    crate::screen_keys::hint(&r, if menu { "0" } else { shown });
     if r.has_focus() {
         ui.painter().rect_stroke(rect.shrink(1.0), 0.0, egui::Stroke::new(1.5, Color32::from_rgb(0, 102, 204)), egui::StrokeKind::Inside);
         cad.eq_bufs.insert(key.to_string(), text);

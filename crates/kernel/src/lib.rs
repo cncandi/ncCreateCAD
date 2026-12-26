@@ -1305,7 +1305,7 @@ type Placed = (usize, usize, Vec<DVec3>);
 /// may start elsewhere. Unless the very edge is there (`best`): the shortest
 /// one that the referenced one runs along.
 #[cfg(feature = "own")]
-fn carrying<'a>(state: &State, all: &'a [Placed], r: &EdgeRef, best: Option<&'a Placed>) -> Option<&'a Placed> {
+fn carrying<'a>(state: &State, all: &'a [Placed], r: &EdgeRef, best: Option<&'a Placed>, reach: f64) -> Option<&'a Placed> {
     let gap = |x: &Placed| {
         let (s, e) = (x.2[0], x.2[x.2.len() - 1]);
         polyline_mid(&x.2).distance(r.mid) + (s.distance(r.a) + e.distance(r.b)).min(s.distance(r.b) + e.distance(r.a)) * 0.5
@@ -1340,7 +1340,10 @@ fn carrying<'a>(state: &State, all: &'a [Placed], r: &EdgeRef, best: Option<&'a 
             ([r.a, r.mid, r.b].into_iter().map(|p| d(e.project(k(p)).0).distance(p)).fold(0.0, f64::max), x)
         }).collect();
         by.sort_by(|a, b| a.0.total_cmp(&b.0));
-        by.first().filter(|x| x.0 < 0.08 * size && by.get(1).is_none_or(|y| y.0 > 4.0 * x.0) && best.is_none_or(|b| gap(b) > x.0)).map(|x| x.1)
+        // (A short piece of a long edge: the difference has nothing to do with
+        // how short it is. Then no other may be anywhere near.)
+        let clear = |x: &(f64, &Placed), times: f64| by.get(1).is_none_or(|y| y.0 > times * x.0);
+        by.first().filter(|x| (x.0 < 0.08 * size && clear(x, 4.0) || x.0 < 1e-3 * reach && clear(x, 10.0)) && best.is_none_or(|b| gap(b) > x.0)).map(|x| x.1)
     };
     all.iter().filter(on).min_by(|a, b| length(&a.2).total_cmp(&length(&b.2))).or_else(loose).or(best)
 }
@@ -1369,7 +1372,7 @@ fn resolve_edges_now(state: &State, edges: &[EdgeRef], faces: &[FaceRef]) -> Res
             score(&a.2).total_cmp(&score(&b.2))
         });
         #[cfg(feature = "own")]
-        let best = carrying(state, &all, r, best);
+        let best = carrying(state, &all, r, best, reach);
         if let Some((si, ei, _)) = best {
             let v = out.entry(*si).or_default();
             if !v.contains(ei) {

@@ -96,6 +96,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, place: usize, rect: Rect, unit: &st
             e.rect = rect;
             let te = egui::Id::new("field_equation");
             let r = ui.put(rect.shrink(1.0), egui::TextEdit::singleline(&mut e.text).id(te).font(FontId::proportional(12.5)).margin(egui::Margin::symmetric(5, 1)));
+            crate::screen_keys::hint(&r, "0");
             if std::mem::take(&mut e.focus) {
                 r.request_focus();
                 let end = egui::text::CCursor::new(e.text.chars().count());
@@ -201,7 +202,11 @@ pub fn popup(ctx: &egui::Context, cad: &mut Cad) {
     if let Some(t) = expr {
         let own = e.slot.zip(cad.pm.as_ref().and_then(|p| p.editing)).map(|(n, f)| format!("D{n}@{}", cad.feature_name(f))).unwrap_or_default();
         let mut pick = crate::equations_ui::EquationPick::default();
-        let area = egui::Area::new("field_eq_popup".into()).fixed_pos(e.rect.left_bottom() + vec2(0.0, 2.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        // Below the field; above it, not over it, where there is no room.
+        let screen = ctx.content_rect();
+        let up = e.rect.bottom() + 350.0 > screen.bottom() && e.rect.top() - screen.top() > 350.0;
+        let (pivot, at) = if up { (egui::Align2::LEFT_BOTTOM, e.rect.left_top() - vec2(0.0, 2.0)) } else { (egui::Align2::LEFT_TOP, e.rect.left_bottom() + vec2(0.0, 2.0)) };
+        let area = egui::Area::new("field_eq_popup".into()).pivot(pivot).fixed_pos(at).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 // Not the size it had for a shorter list.
                 ui.set_max_size(vec2(320.0, 340.0));

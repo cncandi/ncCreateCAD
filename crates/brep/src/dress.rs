@@ -31,11 +31,17 @@ impl Solid {
         // plane): laid with triangles it covers more than it is.
         let all = self.body.area();
         for f in m.body.faces.iter().filter(|f| matches!(f.s, Surf::Sheet(_)) && !self.body.faces.iter().any(|g| Arc::ptr_eq(f, g))) {
-            let t = f.tris(crate::curve::Fine { chord: 0.002, angle: 0.2, relative: true });
             let w = f.props().area();
-            // (Where its edges seem to cross as well, a little more is enough.)
-            let most = if t.crossed.is_empty() { 1.02 } else { 1.005 };
-            if t.area() > most * w + 1e-4 * all {
+            let over = |fine: crate::curve::Fine| {
+                let t = f.tris(fine);
+                // (Where its edges seem to cross as well, a little more is enough.)
+                let most = if t.crossed.is_empty() { 1.02 } else { 1.005 };
+                t.area() > most * w + 1e-4 * all
+            };
+            // (Round a large ring that is narrow, few triangles leave out more
+            // on its one side than on its other: looked at closer, then.)
+            let wide = 2.0 * w / f.cos().map(|c| c.e.length()).sum::<f64>();
+            if over(crate::curve::Fine { chord: 0.002, angle: 0.2, relative: true }) && over(crate::curve::Fine { chord: (0.005 * wide).max(1e-4), angle: 0.1, relative: false }) {
                 return Err("the band goes over itself where the faces turn flat".into());
             }
         }

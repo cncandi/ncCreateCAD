@@ -755,14 +755,27 @@ fn in_one(b: &Body, m: crate::boolean::Made, all: &[(E, Cut)]) -> Res<crate::boo
 /// the body: a piece of the result with none of the body in it is filling
 /// whose corner was taken off by a round beside it (where the two meet at
 /// an end), and goes, however large. Every piece with any of the body in it
-/// stays. Where that cannot be told, all stays.
+/// stays, but for skins too thin to see. Where that cannot be told, all stays.
 fn attached(b: &Body, mut m: crate::boolean::Made) -> crate::boolean::Made {
     let parts = m.body.solids();
     if parts.len() < 2 || parts.iter().map(|p| p.faces.len()).sum::<usize>() != m.body.faces.len() {
         return m;
     }
     let none_of = |p: &Body| combine(p, b, Op::Common).is_ok_and(|x| x.body.faces.is_empty());
-    let keep: Vec<bool> = crate::many::spread(&parts, |p| !none_of(p));
+    // (A point well within both tells of most at once, where cutting all of
+    // the one with the other would take longer than the round itself.)
+    let some_of = |p: &Body| {
+        let mut f: Vec<&F> = p.faces.iter().collect();
+        f.sort_by(|x, y| y.props().area().abs().total_cmp(&x.props().area().abs()));
+        b.closed() && f.iter().take(6).any(|f| {
+            let o = f.inner();
+            [1e-2, 1e-3].iter().map(|h| o - f.normal(o) * *h).any(|q| p.at(q) == Side::In && b.at(q) == Side::In)
+        })
+    };
+    // Nor is a skin of less than a thousandth, left between two bands that
+    // end at each other, a piece of anything.
+    let skin = |p: &Body| p.faces.len() <= 16 && p.volume() < 5e-4 * p.area();
+    let keep: Vec<bool> = crate::many::spread(&parts, |p| !skin(p) && (some_of(p) || !none_of(p)));
     if keep.iter().all(|k| *k) || !keep.iter().any(|k| *k) {
         return m;
     }
@@ -897,6 +910,28 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
     if seams.is_empty() {
         return Err("the faces go on smoothly there: there is no edge to work on".into());
     }
+    // One too short to see, between two that go on from it as smoothly (where
+    // four faces of a file meet in all but one point): the bands beside it
+    // meet over it, for its own would only weave through both.
+    let mut over_it: Vec<([V; 2], DVec3)> = vec![];
+    while let Some(i) = seams.iter().position(|(s, _)| {
+        let long = s.e.length();
+        long < 2e-3 && !s.e.closed() && (0..2).all(|k| {
+            let v = &s.e.v[k];
+            let next: Vec<&Seam> = seams.iter().map(|x| &x.0).filter(|o| !Arc::ptr_eq(&o.e, &s.e) && o.e.v.iter().any(|w| Arc::ptr_eq(v, w))).collect();
+            let [o] = next[..] else { return false };
+            let (x, y) = (s.e.c.tangent(if k == 0 { s.e.a } else { s.e.b }), o.e.c.tangent(if Arc::ptr_eq(&o.e.v[0], v) { o.e.a } else { o.e.b }));
+            let same = |f: &F| o.f.iter().map(|g| f.normal(v.p).cross(g.normal(v.p)).length()).fold(1.0, f64::min);
+            let bent = x.cross(y).length();
+            let off = bent.max(same(&s.f[0])).max(same(&s.f[1]));
+            // (Where it does go on exactly, its band ends with the edge and is
+            // in nobody's way.)
+            o.convex == s.convex && o.e.length() > 20.0 * long && bent > 1e-5 && off * long < 4e-6
+        })
+    }) {
+        let (s, _) = seams.remove(i);
+        over_it.push((s.e.v.clone(), s.e.mid()));
+    }
     let mut faces_at: HashMap<*const Vert, Vec<F>> = HashMap::default();
     for f in &b.faces {
         for c in f.cos() {
@@ -962,12 +997,24 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
             let out = s.e.c.tangent(t[k]) * if k == 0 { -1.0 } else { 1.0 };
             // Others of them from here on. A smooth one: up to it. One at an
             // angle: both up to the plane halfway.
+            let across = over_it.iter().find_map(|(w, p)| (0..2).find(|q| Arc::ptr_eq(&w[*q], v)).map(|q| (&w[1 - q], *p)));
+            let far_v = across.map_or(v, |x| x.0);
             let others: Vec<(DVec3, &Seam, bool, Cut)> = seams
                 .iter()
                 .enumerate()
                 .filter(|(j, (o, _))| *j != i && o.convex == s.convex && !o.e.closed())
-                .flat_map(|(_, (o, c))| (0..2).filter(|q| Arc::ptr_eq(&o.e.v[*q], v)).map(move |q| (o.e.c.tangent(if q == 0 { o.e.a } else { o.e.b }) * if q == 0 { 1.0 } else { -1.0 }, o, q != k, *c)))
+                .flat_map(|(_, (o, c))| (0..2).filter(|q| Arc::ptr_eq(&o.e.v[*q], far_v)).map(move |q| (o.e.c.tangent(if q == 0 { o.e.a } else { o.e.b }) * if q == 0 { 1.0 } else { -1.0 }, o, q != k, *c)))
                 .collect();
+            if let Some((_, p)) = across
+                && let [(d, ..)] = others[..]
+            {
+                let sec = along.section(t[k]).ok_or_else(fail)?;
+                let l = sec.p[0].distance(sec.e).max(sec.p[1].distance(sec.e));
+                let more = l * 0.05 + v.p.distance(p);
+                halves.push((p, (d + out).normalize(), (more + l) * 1.2, None));
+                t[k] += more / s.e.c.eval(t[k])[1].length() * if k == 0 { -1.0 } else { 1.0 };
+                continue;
+            }
             if let Some(x) = others.iter().find(|x| x.0.cross(out).length() < 1e-5 && x.0.dot(out) > 0.0) {
                 if let Some(to) = handed(b, &uses, &along, x.1, x.2, v, t[k], out) {
                     t[k] = to;
@@ -1117,6 +1164,22 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
                             trims.push((f.clone(), v.p, (more + l) * 1.2));
                         }
                     }
+                }
+            }
+            // Nor over one that comes the other way along the same line, past a
+            // slot that goes through the two: each up to halfway, where both
+            // end square to it.
+            let facing = |o: &Seam| !o.e.closed() && o.f.iter().all(|f| s.f.iter().any(|g| Arc::ptr_eq(f, g)));
+            for (_, (o, _)) in seams.iter().enumerate().filter(|(j, (o, _))| *j != i && facing(o)) {
+                let Some(w) = o.e.v.iter().filter(|w| !Arc::ptr_eq(w, v)).min_by(|a, b| a.p.distance(v.p).total_cmp(&b.p.distance(v.p))) else { continue };
+                let nearer = |x: f64| along.section(t[k] + by * x).is_none_or(|x| x.e.distance(w.p) >= x.e.distance(v.p));
+                if (w.p - v.p).dot(out) > 0.0 && !nearer(far) {
+                    let (mut lo, mut hi) = (0.0, far);
+                    for _ in 0..50 {
+                        let x = (lo + hi) * 0.5;
+                        if nearer(x) { lo = x } else { hi = x }
+                    }
+                    far = lo;
                 }
             }
             t[k] += by * far;

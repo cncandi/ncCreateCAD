@@ -442,11 +442,12 @@ pub fn cut(b: &Body, tool: &Body, other: bool) -> Res<(Vec<Body>, From)> {
 /// The rooms several surfaces part a body into together. One that ends within
 /// it, as a flat face does where a bend begins, still bounds a room with the
 /// others.
-pub fn arranged(b: &Body, tools: &[Body]) -> Res<(Vec<Body>, From)> {
+pub fn arranged(b: &Body, tools: &[Body], more: &[E]) -> Res<(Vec<Body>, From)> {
     let own: HashSet<u64> = b.faces.iter().map(|f| f.id).collect();
     let soup = Body::new(b.faces.iter().chain(tools.iter().flat_map(|t| &t.faces)).cloned().collect());
     // (Three of them may meet in a point that no edge goes through.)
-    let seams = crate::hollow::crossed(&tools.iter().flat_map(|t| t.faces.clone()).collect::<Vec<_>>());
+    let mut seams = crate::hollow::crossed(&tools.iter().flat_map(|t| t.faces.clone()).collect::<Vec<_>>());
+    seams.extend(more.iter().cloned());
     let mut why = String::from("the surfaces do not part the body");
     for tol in [ON, 2e-5, 1e-6] {
         let x = broken_in(&soup, &soup, tol, None, &seams);

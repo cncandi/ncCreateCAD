@@ -1,7 +1,7 @@
 //! Tablet mode: fingers on a touch screen, mostly the browser on a tablet.
-//! Bigger controls, a touch toolbar (the keys a tablet has not), a number pad
-//! for the fields, and a magnifier over the finger while it aims or drags
-//! (see `touch` for what the fingers do).
+//! Bigger controls, a touch toolbar (the keys a tablet has not), a keyboard
+//! for the fields (`screen_keys`), and a magnifier over the finger while it
+//! aims or drags (see `touch` for what the fingers do).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,10 +20,6 @@ static ON: AtomicBool = AtomicBool::new(false);
 static CTRL: AtomicBool = AtomicBool::new(false);
 /// Keys the toolbar pressed, for the next frame; and those to let go of.
 static KEYS: Mutex<(Vec<Vec<KeyCode>>, Vec<KeyCode>)> = Mutex::new((vec![], vec![]));
-/// What the number pad typed, for the field that has the focus.
-static TYPED: Mutex<Vec<egui::Event>> = Mutex::new(vec![]);
-/// The screen keyboard was asked for in place of the number pad.
-static SOFT: AtomicBool = AtomicBool::new(false);
 
 /// How much larger the magnifier shows.
 const ZOOM: f32 = 2.5;
@@ -79,14 +75,12 @@ fn press(combo: &[KeyCode]) {
     KEYS.lock().unwrap_or_else(|e| e.into_inner()).0.push(combo.to_vec());
 }
 
-/// At the start of the UI's frame: the style, what the number pad typed,
-/// the toolbar and the pad. `lens`: where the magnifier looks.
+/// At the start of the UI's frame: the style, the toolbar and the keyboard.
+/// `lens`: where the magnifier looks.
 pub fn frame(ctx: &egui::Context, cad: &mut Cad, viewport: Rect, lens: Option<Vec2>, toolbar: bool) {
     style(ctx);
-    let typed = std::mem::take(&mut *TYPED.lock().unwrap_or_else(|e| e.into_inner()));
-    if !typed.is_empty() {
-        ctx.input_mut(|i| i.events.extend(typed));
-    }
+    // The app has its own keyboard (see `screen_keys`).
+    crate::platform::with_host(|h| (h.soft_keyboard)(!on()));
     if !on() {
         CTRL.store(false, Ordering::Relaxed);
         return;
@@ -98,7 +92,16 @@ pub fn frame(ctx: &egui::Context, cad: &mut Cad, viewport: Rect, lens: Option<Ve
     if toolbar && vp.width() > 100.0 {
         bar(ctx, cad, vp);
     }
-    pad(ctx);
+    crate::screen_keys::show(ctx);
+}
+
+fn larger(s: &mut egui::Style) {
+    let sp = &mut s.spacing;
+    sp.interact_size.y = sp.interact_size.y.max(30.0);
+    sp.button_padding = vec2(sp.button_padding.x.max(10.0), sp.button_padding.y.max(6.0));
+    sp.item_spacing = vec2(sp.item_spacing.x.max(8.0), sp.item_spacing.y.max(6.0));
+    sp.icon_width = sp.icon_width.max(20.0);
+    sp.scroll.bar_width = sp.scroll.bar_width.max(14.0);
 }
 
 /// Bigger targets for fingers; the style as it was when it is off again.
@@ -112,14 +115,7 @@ fn style(ctx: &egui::Context) {
             o.input_options.max_click_dist = 12.0;
             o.input_options.max_double_click_delay = 0.5;
         });
-        ctx.all_styles_mut(|s| {
-            let sp = &mut s.spacing;
-            sp.interact_size.y = sp.interact_size.y.max(30.0);
-            sp.button_padding = vec2(sp.button_padding.x.max(10.0), sp.button_padding.y.max(6.0));
-            sp.item_spacing = vec2(sp.item_spacing.x.max(8.0), sp.item_spacing.y.max(6.0));
-            sp.icon_width = sp.icon_width.max(20.0);
-            sp.scroll.bar_width = sp.scroll.bar_width.max(14.0);
-        });
+        ctx.all_styles_mut(larger);
     } else if !on() {
         if let Some(sp) = was.take() {
             ctx.all_styles_mut(|s| s.spacing = sp.clone());
@@ -207,53 +203,6 @@ fn bar(ctx: &egui::Context, cad: &mut Cad, vp: egui::Rect) {
     });
 }
 
-/// A number pad for the field being typed in, in place of the screen
-/// keyboard; ABC brings that one up for text.
-fn pad(ctx: &egui::Context) {
-    let id = egui::Id::new("tablet_pad");
-    let typing = ctx.egui_wants_keyboard_input();
-    let soft = SOFT.load(Ordering::Relaxed);
-    if !typing {
-        SOFT.store(false, Ordering::Relaxed);
-    }
-    crate::platform::with_host(|h| (h.soft_keyboard)(!typing || soft));
-    // A tap on the pad leaves the field its focus.
-    let over_pad = ctx.data(|d| d.get_temp::<egui::Rect>(id)).zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
-    ctx.options_mut(|o| o.input_options.surrender_focus_on = if typing && over_pad && !soft { egui::SurrenderFocusOn::Never } else { egui::SurrenderFocusOn::Clicks });
-    if !typing || soft {
-        ctx.data_mut(|d| d.remove::<egui::Rect>(id));
-        return;
-    }
-    let screen = ctx.content_rect();
-    let shown = egui::Area::new(id).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(egui::pos2(screen.max.x - 12.0, screen.max.y - 40.0)).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
-            let mut out: Vec<egui::Event> = vec![];
-            let key = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() };
-            let rows: [[&str; 4]; 5] = [["7", "8", "9", "Back"], ["4", "5", "6", "("], ["1", "2", "3", ")"], ["0", ".", "-", "+"], ["*", "/", "ABC", "Enter"]];
-            egui::Grid::new("tablet_pad_keys").spacing(vec2(5.0, 5.0)).show(ui, |ui| {
-                for row in rows {
-                    for t in row {
-                        let wide = t.len() > 2;
-                        if ui.add(egui::Button::new(egui::RichText::new(t).size(if wide { 13.0 } else { 18.0 })).min_size(vec2(50.0, 42.0))).clicked() {
-                            match t {
-                                "Back" => out.push(key(egui::Key::Backspace)),
-                                "Enter" => out.push(key(egui::Key::Enter)),
-                                "ABC" => SOFT.store(true, Ordering::Relaxed),
-                                _ => out.push(egui::Event::Text(t.to_string())),
-                            }
-                        }
-                    }
-                    ui.end_row();
-                }
-            });
-            if !out.is_empty() {
-                TYPED.lock().unwrap_or_else(|e| e.into_inner()).extend(out);
-            }
-        });
-    });
-    ctx.data_mut(|d| d.insert_temp(id, shown.response.rect));
-}
-
 /// The magnifier: a second view of the model, larger, around the cursor.
 #[derive(Component)]
 pub struct Lens;
@@ -316,6 +265,94 @@ pub fn lens(nav: Res<crate::touch::TouchNav>, vi: Res<ViewInfo>, window: Single<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Editing a sketch text does not widen the panel at the left.
+    #[test]
+    fn the_side_panel_keeps_its_width() {
+        use crate::state::Sel;
+        use mendy_document::sketch::*;
+        let mut cad = Cad::default();
+        crate::commands::start_sketch(&mut cad, mendy_document::PlaneRef::Std(mendy_document::StdPlane::Front), crate::state::AfterSketch::None);
+        let sk = cad.active_sketch_mut().expect("a sketch");
+        let p = sk.add_point(bevy::math::DVec2::ZERO);
+        let anchor = sk.add_entity(EntityKind::Point { p }, true);
+        let mut t = mendy_document::text::SketchText::new(anchor);
+        t.text = "A long word: Electroencephalographicallyengravednowheretobreak".into();
+        sk.texts.push(t);
+        cad.selection = vec![Sel::SkEntity(anchor)];
+        let mut bad = vec![];
+        for (tablet, start) in [(true, 270.0f32), (true, 235.0), (true, 200.0), (false, 270.0), (false, 200.0)] {
+            let ctx = egui::Context::default();
+            if tablet {
+                ctx.all_styles_mut(larger);
+            }
+            let (mut widths, mut over) = (vec![], vec![]);
+            let mut font = egui::Pos2::ZERO;
+            for i in 0..40 {
+                let mut events = vec![];
+                // The edge dragged to the width, then the list of fonts opened.
+                let mut at = |p: egui::Pos2, down: Option<bool>| {
+                    events.push(egui::Event::PointerMoved(p));
+                    events.extend(down.map(|pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }));
+                };
+                match i {
+                    2 => at(egui::pos2(widths[1], 700.0), None),
+                    3 => at(egui::pos2(widths[1], 700.0), Some(true)),
+                    4..=6 => at(egui::pos2(start, 700.0), None),
+                    7 => at(egui::pos2(start, 700.0), Some(false)),
+                    20 => at(font, None),
+                    21 => at(font, Some(true)),
+                    22 => at(font, Some(false)),
+                    _ => {}
+                }
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, 1400.0))), time: Some(i as f64 * 0.1), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    crate::ui::left_panel(ui, &mut cad);
+                    widths.push(ui.available_rect_before_wrap().left());
+                    over.push(crate::side::OVER.get());
+                });
+                if i == 19 {
+                    fn find(s: &egui::Shape) -> Option<egui::Pos2> {
+                        match s {
+                            egui::Shape::Text(t) if t.galley.text() == "Font" => Some(t.pos + vec2(40.0, 40.0)),
+                            egui::Shape::Vec(v) => v.iter().find_map(find),
+                            _ => None,
+                        }
+                    }
+                    font = out.shapes.iter().find_map(|s| find(&s.shape)).expect("the font field");
+                }
+                out.textures_delta.clear();
+            }
+            let steady = widths[9..].iter().all(|w| (w - start).abs() < 1.5);
+            if !steady || over[9..].iter().any(|o| *o > 0.5) {
+                bad.push(format!("tablet {tablet}, {start}: widths {widths:?}, over {over:?}"));
+            }
+        }
+        // Names typed in the tree.
+        cad.selection.clear();
+        let sketch = cad.doc.features.last().expect("the sketch").id;
+        for what in ["part", "feature"] {
+            for start in [270.0f32, 200.0] {
+                (cad.root_rename, cad.rename) = if what == "part" { (Some("A name".into()), None) } else { (None, Some((sketch, "A name".into()))) };
+                let ctx = egui::Context::default();
+                ctx.all_styles_mut(larger);
+                let (mut widths, mut over) = (vec![], vec![]);
+                for _ in 0..12 {
+                    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(start, 900.0))), ..Default::default() };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        crate::ui::left_panel(ui, &mut cad);
+                        widths.push(ui.available_rect_before_wrap().left());
+                        over.push(crate::side::OVER.get());
+                    });
+                    out.textures_delta.clear();
+                }
+                if over.iter().any(|o| *o > 0.5) {
+                    bad.push(format!("tablet, renaming the {what} in {start}: widths {widths:?}, over {over:?}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 
     #[test]
     fn the_magnifier_stays_in_the_graphics_area_and_off_the_finger() {

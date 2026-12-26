@@ -108,7 +108,7 @@ pub struct Host {
     /// Full screen on or off.
     pub fullscreen: fn(),
     /// The screen keyboard may come up for text fields (false: the app's
-    /// own number pad types instead).
+    /// own keyboard types instead).
     pub soft_keyboard: fn(bool),
 }
 
