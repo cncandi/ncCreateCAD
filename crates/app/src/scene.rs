@@ -192,7 +192,8 @@ pub fn sync_edges(cad: Res<Cad>, store: Res<GizmoConfigStore>, mut lines: ResMut
     let k = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (cad.cam.version, cad.cam.showing(), cad.cam.lines && crate::cam::active(&cad)).hash(&mut h);
+        let ways = cad.cam.lines && crate::cam::active(&cad);
+        (if ways { cad.cam.version } else { 0 }, cad.cam.showing(), ways).hash(&mut h);
         (cad.sim.version, cad.sim.showing(), cad.uid, cad.out_version, kept, cad.eval.version, cad.eval.section.is_some(), hatch, dark, &cad.hidden).hash(&mut h);
         col.to_srgba().to_f32_array().map(f32::to_bits).hash(&mut h);
         h.finish()
@@ -340,7 +341,7 @@ pub fn sync_moving(
 }
 
 /// wgpu dislikes zero-sized buffers: give empty meshes one degenerate triangle.
-fn non_empty(mut m: Mesh) -> Mesh {
+pub fn non_empty(mut m: Mesh) -> Mesh {
     let n = m.attribute(Mesh::ATTRIBUTE_POSITION).map_or(0, |a| a.len());
     if n == 0 {
         let has_color = m.attribute(Mesh::ATTRIBUTE_COLOR).is_some();

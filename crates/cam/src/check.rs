@@ -474,6 +474,12 @@ pub fn advance(job: &Job, paths: &[Path], bits: &[Bit], left: &mut Left, from: u
     }
 }
 
+/// The first part (0 to 1) of one more piece.
+pub fn begin(job: &Job, paths: &[Path], b: &Bit, left: &mut Left, part: f64) {
+    let (c, l) = cutter(job, &paths[b.path as usize]);
+    left.cut(b.from, b.from.lerp(b.to, part.clamp(0.0, 1.0)), &c, l);
+}
+
 /// Straight ways down are divided where the stock begins, which is only known
 /// here: above it in a hurry, from there on at the feed.
 fn down(job: &Job, paths: &mut [Path], mut left: Left, tell: crate::Tell) -> Option<()> {

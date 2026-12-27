@@ -4300,11 +4300,12 @@ fn cut_paths(r: &mut Rig, setup: usize) {
     // The stock, from the whole block to the part.
     let volume = |r: &mut Rig| -> f64 {
         cam::stock_now(r.cad());
-        let m = cam::model(r.cad()).expect("the stock");
-        let p = m.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
-        let at = |i: usize| bevy::math::Vec3::from(p[i]).as_dvec3();
-        let ids: Vec<usize> = match m.indices() { Some(i) => i.iter().collect(), None => (0..p.len()).collect() };
-        ids.chunks(3).map(|t| at(t[0]).dot(at(t[1]).cross(at(t[2]))) / 6.0).sum()
+        cam::whole(r.cad()).iter().map(|m| {
+            let p = m.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+            let at = |i: usize| bevy::math::Vec3::from(p[i]).as_dvec3();
+            let ids: Vec<usize> = match m.indices() { Some(i) => i.iter().collect(), None => (0..p.len()).collect() };
+            ids.chunks(3).map(|t| at(t[0]).dot(at(t[1]).cross(at(t[2]))) / 6.0).sum::<f64>()
+        }).sum()
     };
     r.cad().cam.stock = true;
     r.cad().cam.at = 0;
@@ -4325,6 +4326,33 @@ fn cut_paths(r: &mut Rig, setup: usize) {
     volume(&mut r);
     r.cad().cam.at = d.trial.bits.len() / 4;
     assert!((volume(&mut r) - a).abs() < 1e-3);
+    // Along a piece, not from end to end, and back again.
+    let k = (0..d.trial.bits.len()).filter(|i| d.trial.bits[*i].why == mendy_cam::path::For::Cut).max_by(|a, b| { let l = |i: usize| d.trial.bits[i].from.distance(d.trial.bits[i].to); l(*a).total_cmp(&l(*b)) }).unwrap();
+    let mut some = |r: &mut Rig, at: usize, part: f64| { (r.cad().cam.at, r.cad().cam.part) = (at, part); volume(r) };
+    let v = [(k, 0.0), (k, 0.5), (k + 1, 0.0), (k, 0.5), (k, 0.0)].map(|(at, part)| some(&mut r, at, part));
+    assert!(v[0] >= v[1] && v[1] >= v[2] && (v[3] - v[1]).abs() < 1e-3 && (v[4] - v[0]).abs() < 1e-3, "{v:?}");
+    r.cad().cam.part = 0.0;
+    // As it runs, little is made again for each picture, and no piece of what
+    // changed is left out.
+    (r.cad().cam.at, r.cad().cam.play, r.cad().cam.speed) = (0, true, 20.0);
+    cam::stock_now(r.cad());
+    let mut was = vec![];
+    cam::redone(r.cad(), &mut was);
+    let (mut some, mut all, begin) = (0, 0, std::time::Instant::now());
+    for _ in 0..200 {
+        cam::frame(&ctx, r.cad());
+        let (a, b) = cam::redone(r.cad(), &mut was);
+        (some, all) = (some + a, all + b);
+    }
+    let each = begin.elapsed().as_secs_f64() * 1000.0 / 200.0;
+    let begin = std::time::Instant::now();
+    let full = cam::whole(r.cad()).len();
+    println!("a picture of the simulation: {each:.2} ms, {some} of {all} tiles; all {full} of them {:.1} ms", begin.elapsed().as_secs_f64() * 1000.0);
+    let d2 = r.cad().cam.result().unwrap().clone();
+    let begin = std::time::Instant::now();
+    let skin = d2.trial.left.skin(Some(&d2.over(&d2.trial.left)));
+    println!("as it was before: {} corners, {:.1} ms and to be sent", skin.tris.len() * 3, begin.elapsed().as_secs_f64() * 1000.0);
+    assert!(some * 4 < all, "{some} of {all}");
     // Played to its end.
     (r.cad().cam.at, r.cad().cam.play, r.cad().cam.speed) = (0, true, 1e6);
     cam::frame(&ctx, r.cad());

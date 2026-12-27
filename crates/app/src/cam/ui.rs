@@ -213,7 +213,7 @@ fn simulate(cad: &mut Cad, on: bool) {
     let c = &mut cad.cam;
     c.stock = on;
     c.play = false;
-    c.at = all;
+    (c.at, c.part, c.rest) = (all, 0.0, 0.0);
     c.lines = !on;
     if c.speed == 0.0 {
         c.speed = 20.0;
@@ -561,7 +561,7 @@ fn player(ui: &mut egui::Ui, cad: &mut Cad, d: &super::Done) {
     ui.horizontal(|ui| {
         if ui.button(if cad.cam.play { "Pause" } else { "Play" }).clicked() {
             if !cad.cam.play && cad.cam.at >= all {
-                cad.cam.at = 0;
+                (cad.cam.at, cad.cam.part, cad.cam.rest) = (0, 0.0, 0.0);
             }
             cad.cam.play = !cad.cam.play;
             cad.cam.version += 1;
@@ -575,13 +575,14 @@ fn player(ui: &mut egui::Ui, cad: &mut Cad, d: &super::Done) {
     let mut at = cad.cam.at.min(all);
     ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(60.0);
     if ui.add(egui::Slider::new(&mut at, 0..=all).show_value(false)).changed() {
-        cad.cam.at = at;
+        (cad.cam.at, cad.cam.part, cad.cam.rest) = (at, 0.0, 0.0);
         cad.cam.play = false;
         cad.cam.version += 1;
     }
-    if let Some(b) = d.trial.bits.get(at.saturating_sub(1)) {
+    if let Some(b) = d.trial.bits.get(at.min(all.saturating_sub(1))) {
         let p = &d.paths[b.path as usize];
-        ui.label(egui::RichText::new(format!("{}, T{}: X{:.2} Y{:.2} Z{:.2}", p.name, p.tool, b.to.x, b.to.y, b.to.z)).size(11.5));
+        let to = b.from.lerp(b.to, if at >= all { 1.0 } else { cad.cam.part });
+        ui.label(egui::RichText::new(format!("{}, T{}: X{:.2} Y{:.2} Z{:.2}", p.name, p.tool, to.x, to.y, to.z)).size(11.5));
     }
 }
 

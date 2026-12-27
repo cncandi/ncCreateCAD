@@ -172,7 +172,7 @@ pub fn run() {
             )
                 .chain(),
         )
-        .add_systems(Update, (print::system, cam::system, cam::fixtures).after(commands::rebuild_system))
+        .add_systems(Update, (print::system, (cam::system, cam::fixtures, cam::tiles).chain()).after(commands::rebuild_system))
         .add_systems(Update, (debug_automation, close_window, platform::keep_work))
         .add_plugins((desktop_only, splash::plugin))
         .run();

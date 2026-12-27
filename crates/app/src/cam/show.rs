@@ -9,6 +9,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::{Color, ColorToComponents, Mesh};
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Stroke, pos2, vec2};
 use glam::DVec3;
+use mendy_cam::check::Left;
 use mendy_cam::path::For;
 use mendy_cam::{Block, Frame};
 use mendy_cam::hold::Solid;
@@ -24,33 +25,207 @@ fn color(over: f32) -> [f32; 3] {
     }
 }
 
-/// The stock in place of the model.
+/// The stock as it is just now.
+fn left_now<'a>(cad: &'a Cad, d: &'a Done) -> &'a Left {
+    cad.cam.now.as_ref().filter(|n| n.0 == d.setup).map_or(&d.trial.left, |n| &n.3)
+}
+
+/// Corners, normals and colors of a mesh, and its triangles.
+#[derive(Default)]
+struct Raw {
+    pos: Vec<[f32; 3]>,
+    nor: Vec<[f32; 3]>,
+    col: Vec<[f32; 4]>,
+    ids: Vec<u32>,
+}
+
+impl Raw {
+    fn mesh(self) -> Mesh {
+        let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+        m.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.pos);
+        m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor);
+        m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
+        m.insert_indices(Indices::U32(self.ids));
+        m
+    }
+
+    fn quad(&mut self, p: [DVec3; 4], c: [[f32; 4]; 4]) {
+        let n = (p[2] - p[0]).cross(p[3] - p[1]).normalize_or_zero().as_vec3().to_array();
+        let k = self.pos.len() as u32;
+        self.pos.extend(p.map(|p| p.as_vec3().to_array()));
+        self.nor.extend([n; 4]);
+        self.col.extend(c);
+        self.ids.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
+    }
+}
+
+fn shade(over: f32) -> [f32; 4] {
+    let c = color(over);
+    Color::srgb(c[0], c[1], c[2]).to_linear().to_f32_array()
+}
+
+/// The stock in place of the model. That of a mill is drawn by `tiles`.
 pub fn model(cad: &Cad) -> Option<Mesh> {
     if !cad.cam.showing() {
         return None;
     }
     let d = cad.cam.result()?;
-    let left = cad.cam.now.as_ref().filter(|n| n.0 == d.setup).map_or(&d.trial.left, |n| &n.2);
-    let s = left.skin(Some(&d.over(left)));
-    let (mut pos, mut nor, mut col) = (Vec::with_capacity(s.tris.len() * 3), Vec::with_capacity(s.tris.len() * 3), Vec::with_capacity(s.tris.len() * 3));
-    let at: Vec<DVec3> = s.points.iter().map(|p| d.frame.back(*p)).collect();
-    let shades: Vec<[f32; 4]> = s.over.iter().map(|o| { let c = color(*o); Color::srgb(c[0], c[1], c[2]).to_linear().to_f32_array() }).collect();
-    for t in &s.tris {
-        let p = t.map(|i| at[i as usize]);
-        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero().as_vec3().to_array();
-        for (q, i) in p.iter().zip(t) {
-            pos.push(q.as_vec3().to_array());
-            nor.push(n);
-            col.push(shades[*i as usize]);
+    let left = left_now(cad, d);
+    let mut r = Raw::default();
+    if let Left::Bar { .. } = left {
+        let s = left.skin(Some(&d.over(left)));
+        let at: Vec<DVec3> = s.points.iter().map(|p| d.frame.back(*p)).collect();
+        for t in &s.tris {
+            let p = t.map(|i| at[i as usize]);
+            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero().as_vec3().to_array();
+            for (q, i) in p.iter().zip(t) {
+                r.ids.push(r.pos.len() as u32);
+                r.pos.push(q.as_vec3().to_array());
+                r.nor.push(n);
+                r.col.push(shade(s.over[*i as usize]));
+            }
         }
     }
-    let k = pos.len() as u32;
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
-    mesh.insert_indices(Indices::U32((0..k).collect()));
-    Some(mesh)
+    Some(r.mesh())
+}
+
+/// So many cells of the stock are one mesh, across and along: only those that
+/// a tool has been in are made anew.
+const TILE: usize = 40;
+
+/// The tiles of a grid with so many places.
+fn tiled(n: [usize; 2]) -> [usize; 2] {
+    n.map(|n| n.saturating_sub(1).div_ceil(TILE))
+}
+
+/// One tile of the stock of a mill, closed towards the outside.
+fn tile(d: &Done, l: &Left, at: [usize; 2]) -> Raw {
+    let Left::Mill { lo, cell, n, z, bottom } = l else { return Raw::default() };
+    let mut r = Raw::default();
+    // (As `color` has them, from the deepest on.)
+    let shades = [shade(-1.0), shade(0.0), shade(0.3), shade(1.0)];
+    let shade = |i: usize| { let o = z[i].max(*bottom) - d.tops[i]; shades[if o < -0.06 { 0 } else if o <= 0.06 { 1 } else if o <= 0.6 { 2 } else { 3 }] };
+    let place = |i: usize, h: f32| d.frame.back(DVec3::new(lo.x + (i % n[0]) as f64 * cell, lo.y + (i / n[0]) as f64 * cell, h as f64));
+    let top = |i: usize| place(i, z[i].max(*bottom));
+    let there = |x: usize, y: usize| {
+        let i = y * n[0] + x;
+        let c = [z[i], z[i + 1], z[i + n[0]], z[i + n[0] + 1]];
+        c.iter().filter(|z| **z > *bottom + 1e-4).count() >= 2 && c.iter().all(|z| *z != f32::NEG_INFINITY)
+    };
+    let ends = |k: usize| (at[k] * TILE, ((at[k] + 1) * TILE).min(n[k] - 1));
+    let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+    for y in y0..y1 {
+        // Where the row began that is open below.
+        let mut from = None;
+        for x in x0..=x1 {
+            let on = x < x1 && there(x, y);
+            if let Some(f) = from.filter(|_| !on) {
+                let (a, b) = (y * n[0] + f, y * n[0] + x);
+                r.quad([place(a, *bottom), place(a + n[0], *bottom), place(b + n[0], *bottom), place(b, *bottom)], [shades[1]; 4]);
+                from = None;
+            }
+            if !on {
+                continue;
+            }
+            from = from.or(Some(x));
+            let i = y * n[0] + x;
+            let c = [i, i + 1, i + 1 + n[0], i + n[0]];
+            r.quad(c.map(top), c.map(shade));
+            // Its outside walls, down to the bottom.
+            for (open, a, b) in [(y == 0 || !there(x, y - 1), i, i + 1), (x + 2 >= n[0] || !there(x + 1, y), i + 1, i + 1 + n[0]), (y + 2 >= n[1] || !there(x, y + 1), i + 1 + n[0], i + n[0]), (x == 0 || !there(x - 1, y), i + n[0], i)] {
+                if open {
+                    r.quad([place(a, *bottom), place(b, *bottom), top(b), top(a)], [shades[1]; 4]);
+                }
+            }
+        }
+    }
+    r
+}
+
+/// All of the stock of a mill.
+#[cfg(test)]
+pub fn whole(cad: &Cad) -> Vec<Mesh> {
+    let Some(d) = cad.cam.result() else { return vec![] };
+    let l = left_now(cad, d);
+    let Left::Mill { n, .. } = l else { return vec![] };
+    let [w, h] = tiled(*n);
+    (0..w * h).map(|k| tile(d, l, [k % w, k / w]).mesh()).collect()
+}
+
+/// Which tiles are not as they were, by the heights then and now.
+fn changed(was: &[f32], now: &[f32], n: [usize; 2]) -> Vec<bool> {
+    let [w, h] = tiled(n);
+    let mut out = vec![was.len() != now.len(); w * h];
+    if was.len() != now.len() {
+        return out;
+    }
+    // A cell has its walls from those around it: two places further.
+    for (y, (a, b)) in was.chunks(n[0]).zip(now.chunks(n[0])).enumerate() {
+        if a == b {
+            continue;
+        }
+        let rows = (y.saturating_sub(2) / TILE)..=((y + 1) / TILE).min(h - 1);
+        for t in 0..w {
+            let (from, to) = ((t * TILE).saturating_sub(1), ((t + 1) * TILE + 2).min(n[0]));
+            if a[from..to] != b[from..to] {
+                rows.clone().for_each(|r| out[r * w + t] = true);
+            }
+        }
+    }
+    out
+}
+
+/// How many tiles are made again now, and of how many.
+#[cfg(test)]
+pub fn redone(cad: &Cad, was: &mut Vec<f32>) -> (usize, usize) {
+    let d = cad.cam.result().unwrap();
+    let l = left_now(cad, d);
+    let Left::Mill { n, z, .. } = l else { panic!() };
+    let (w, c) = (tiled(*n)[0], changed(was, z, *n));
+    let k = c.iter().enumerate().filter(|x| *x.1).map(|x| std::hint::black_box(tile(d, l, [x.0 % w, x.0 / w]).mesh())).count();
+    was.clone_from(z);
+    (k, c.len())
+}
+
+/// What `tiles` has in the scene: whose it is, the heights, and the meshes.
+#[derive(Default)]
+pub struct Tiles {
+    of: usize,
+    was: Vec<f32>,
+    there: Vec<(bevy::prelude::Entity, bevy::prelude::Handle<Mesh>)>,
+}
+
+/// The stock of a mill in the scene.
+pub fn tiles(
+    cad: bevy::prelude::Res<Cad>,
+    mut commands: bevy::prelude::Commands,
+    mut meshes: bevy::prelude::ResMut<bevy::prelude::Assets<Mesh>>,
+    body: bevy::prelude::Query<&bevy::prelude::MeshMaterial3d<bevy::prelude::StandardMaterial>, bevy::prelude::With<crate::scene::BodyMesh>>,
+    mut t: bevy::prelude::Local<Tiles>,
+) {
+    let d = cad.cam.result().filter(|_| cad.cam.showing());
+    let of = d.map_or(0, |d| std::sync::Arc::as_ptr(d) as usize);
+    if of != t.of {
+        for (e, _) in t.there.drain(..) {
+            commands.entity(e).despawn();
+        }
+        (t.of, t.was) = (of, vec![]);
+    }
+    let (Some(d), Ok(look)) = (d, body.single()) else { return };
+    let l = left_now(&cad, d);
+    let Left::Mill { n, z, .. } = l else { return };
+    let w = tiled(*n)[0];
+    for k in changed(&t.was, z, *n).into_iter().enumerate().filter(|x| x.1).map(|x| x.0) {
+        let mesh = crate::scene::non_empty(tile(d, l, [k % w, k / w]).mesh());
+        if let Some((_, h)) = t.there.get(k) {
+            let _ = meshes.insert(h.id(), mesh);
+        } else {
+            let h = meshes.add(mesh);
+            let e = commands.spawn((bevy::prelude::Mesh3d(h.clone()), look.clone(), bevy::camera::visibility::NoFrustumCulling)).id();
+            t.there.push((e, h));
+        }
+    }
+    t.was.clone_from(z);
 }
 
 /// Runs of the toolpaths that have one color.
@@ -64,9 +239,11 @@ pub fn lines(cad: &Cad) -> Vec<(Vec<bevy::math::Vec3>, Color)> {
     };
     // While it runs: only what is done.
     let to = if cad.cam.stock { cad.cam.at } else { usize::MAX };
+    // And as it runs only the last of them, or it would be slower and slower.
+    let from = if cad.cam.stock && cad.cam.play { to.saturating_sub(3000) } else { 0 };
     let mut out: Vec<(Vec<bevy::math::Vec3>, Color)> = vec![];
     let mut last: Option<(DVec3, For, u32)> = None;
-    for b in d.trial.bits.iter().take(to).filter(|b| cad.cam.only.is_none_or(|o| d.paths[b.path as usize].op == o)) {
+    for b in d.trial.bits.iter().take(to).skip(from).filter(|b| cad.cam.only.is_none_or(|o| d.paths[b.path as usize].op == o)) {
         // (The first way of all comes from nowhere.)
         if last.is_none_or(|l| l.0.distance_squared(b.from) > 1e-12 || l.1 != b.why || l.2 != b.path) {
             out.push((vec![d.frame.back(b.from).as_vec3()], shade(b.why)));
@@ -181,9 +358,9 @@ pub fn overlay(ctx: &egui::Context, vp: egui::Rect, cad: &mut Cad, vi: &ViewInfo
         }
     }
     if let Some(d) = cad.cam.result().cloned() {
-        if cad.cam.stock && let Some(b) = d.trial.bits.get(cad.cam.at.min(d.trial.bits.len()).wrapping_sub(1)) && cad.cam.at < d.trial.bits.len() {
+        if cad.cam.stock && let Some(b) = d.trial.bits.get(cad.cam.at) {
             if let Some(t) = d.job.cam.tool(d.paths[b.path as usize].tool) {
-                tool(&p, &d.frame, b.to, t, &to);
+                tool(&p, &d.frame, b.from.lerp(b.to, cad.cam.part), t, &to);
             }
         }
         if cad.cam.lines || cad.cam.stock {

@@ -11,7 +11,9 @@ pub mod report;
 mod show;
 mod ui;
 
-pub use show::{drag, fixtures, lines, model, overlay};
+pub use show::{drag, fixtures, lines, model, overlay, tiles};
+#[cfg(test)]
+pub use show::{redone, whole};
 pub use ui::{editor, ribbon, tree};
 
 use crate::commands::KernelRes;
@@ -169,7 +171,10 @@ pub struct Cut {
     pub speed: f64,
     /// Time that was not enough for the next piece, minutes.
     rest: f64,
-    now: Option<(usize, usize, Left)>,
+    /// How much of the next piece is done, 0 to 1.
+    pub part: f64,
+    /// The stock of a setup, after so many pieces and that part of the next.
+    now: Option<(usize, usize, f64, Left)>,
     /// Where setups lie, as last asked for.
     lie: Mutex<Vec<(u64, Vec<Setup>, (Frame, Block))>>,
     /// A clamp follows the mouse.
@@ -1005,7 +1010,7 @@ pub fn frame(ctx: &bevy_egui::egui::Context, cad: &mut Cad) {
     }
     if cad.cam.play && cad.cam.showing() {
         go_on(cad, ctx.input(|i| i.stable_dt).min(0.2) as f64);
-        ctx.request_repaint_after(std::time::Duration::from_millis(40));
+        ctx.request_repaint();
     }
     stock_now(cad);
 }
@@ -1017,10 +1022,13 @@ fn go_on(cad: &mut Cad, seconds: f64) {
     let rapid = d.cam.machine.rapid.max(1.0);
     c.rest += seconds / 60.0 * c.speed.max(0.1);
     let from = c.at;
+    c.part = 0.0;
     while c.at < d.trial.bits.len() {
         let b = &d.trial.bits[c.at];
         let time = b.from.distance(b.to) / if b.feed > 0.0 { b.feed } else { rapid };
         if time > c.rest {
+            // It is on its way there.
+            c.part = c.rest / time;
             break;
         }
         c.rest -= time;
@@ -1030,7 +1038,7 @@ fn go_on(cad: &mut Cad, seconds: f64) {
         c.play = false;
         c.rest = 0.0;
     }
-    if c.at != from || !c.play {
+    if c.at != from || !c.play || matches!(d.trial.left, Left::Bar { .. }) {
         c.version += 1;
     }
 }
@@ -1044,15 +1052,18 @@ pub fn stock_now(cad: &mut Cad) {
     let Some(d) = cad.cam.result().cloned() else { return };
     let c = &mut cad.cam;
     c.at = c.at.min(d.trial.bits.len());
-    if c.now.as_ref().is_some_and(|n| n.0 == d.setup && n.1 == c.at) {
+    if c.at == d.trial.bits.len() {
+        c.part = 0.0;
+    }
+    if c.now.as_ref().is_some_and(|n| (n.0, n.1, n.2) == (d.setup, c.at, c.part)) {
         return;
     }
-    let (mut from, mut left) = match c.now.take().filter(|n| n.0 == d.setup && n.1 <= c.at) {
-        Some((_, at, l)) => (at, l),
+    let (mut from, mut left) = match c.now.take().filter(|n| n.0 == d.setup && (n.1, n.2) <= (c.at, c.part)) {
+        Some((_, at, _, l)) => (at, l),
         None => (usize::MAX, d.trial.left.clone()),
     };
     if c.at == d.trial.bits.len() {
-        c.now = Some((d.setup, c.at, d.trial.left.clone()));
+        c.now = Some((d.setup, c.at, 0.0, d.trial.left.clone()));
         return;
     }
     let mark = d.trial.marks.iter().rev().find(|m| m.0 <= c.at);
@@ -1060,7 +1071,10 @@ pub fn stock_now(cad: &mut Cad) {
         (from, left) = (*k, l.clone());
     }
     check::advance(&d.job, &d.paths, &d.trial.bits, &mut left, from, c.at);
-    c.now = Some((d.setup, c.at, left));
+    if c.part > 0.0 {
+        check::begin(&d.job, &d.paths, &d.trial.bits[c.at], &mut left, c.part);
+    }
+    c.now = Some((d.setup, c.at, c.part, left));
 }
 
 /// Take what has been made, once it is there.
