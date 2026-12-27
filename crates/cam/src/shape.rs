@@ -59,6 +59,10 @@ impl Cutter {
         if self.corner > e { Cutter { r, corner: self.corner - e, ..self } } else { Cutter { r, flat: if self.corner > 0.0 { r } else { self.flat.min(r) }, corner: 0.0, ..self } }
     }
 
+    pub fn is_ball(&self) -> bool {
+        self.flat == 0.0 && self.corner == self.r
+    }
+
     /// Of its flat end only: how wide it is at the bottom.
     pub fn is_flat(&self) -> bool {
         self.flat == self.r

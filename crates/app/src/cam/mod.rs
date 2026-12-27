@@ -8,6 +8,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ai;
 pub mod report;
+pub mod shelf;
 mod show;
 mod ui;
 
@@ -25,7 +26,7 @@ use mendy_cam::check::{self, Left, Trial};
 use mendy_cam::path::Path;
 use mendy_cam::shape::Shape;
 use mendy_cam::hold::{self, Solid};
-use mendy_cam::{Block, Bore, Frame, Job, Sight, placed, plan, post};
+use mendy_cam::{Before, Block, Bore, Frame, Job, Sight, placed, plan, post, round};
 use mendy_document::cam::{Cam, Hold, HoldKind, Op, OpKind, Rotary, Setup, SetupKind, Stock, ToolKind};
 use mendy_document::simulation::{Toward, Way};
 use mendy_document::{EdgeRef, FaceRef, FeatureKind};
@@ -181,6 +182,10 @@ pub struct Cut {
     pub held: bool,
     /// Which program was read last, to be shown.
     pub reading: Option<(String, String)>,
+    /// Tools for every part.
+    pub shelf: shelf::Shelf,
+    /// An operation of the tree on its way to another place.
+    pub carry: Option<(usize, usize)>,
     /// Changes whenever what is shown does.
     pub version: u64,
 }
@@ -296,6 +301,35 @@ pub fn new_setup(cad: &mut Cad, kind: SetupKind) {
     begin(cad, What::Setup(i), c, true);
 }
 
+/// The part in a rotary axis, cut all round.
+pub fn new_round(cad: &mut Cad) {
+    let mut c = cam_or_new(cad);
+    let i = c.new_setup(SetupKind::Mill);
+    make_round(cad, &mut c, i);
+    begin(cad, What::Setup(i), c, true);
+}
+
+/// A new setup as one for a rotary axis.
+fn make_round(cad: &Cad, c: &mut Cam, i: usize) {
+    let s = &mut c.setups[i];
+    (s.flip, s.along, s.against, s.turned) = (false, None, false, 0.0);
+    s.round = true;
+    s.face = turned_face(cad);
+    s.up = Way { toward: long_way(cad), reverse: false };
+    s.stock = Stock::Bar([1.0, 10.0, 2.0]);
+    (s.origin.z, s.origin.x) = (0, 1);
+    if !c.machine.rotary.round() {
+        c.machine.rotary = Rotary::A;
+    }
+}
+
+/// The way a part is longest.
+fn long_way(cad: &Cad) -> Toward {
+    let Some((lo, hi)) = cad.out.bbox else { return Toward::X };
+    let s = hi - lo;
+    if s.x >= s.max_element() - 1e-9 { Toward::X } else if s.y >= s.max_element() - 1e-9 { Toward::Y } else { Toward::Z }
+}
+
 /// Another setup like one there is, the other side up.
 pub fn new_opposite(cad: &mut Cad, of: usize) {
     let mut c = cam_or_new(cad);
@@ -355,6 +389,10 @@ pub fn new_hold(cad: &mut Cad, kind: HoldKind) {
         return;
     }
     let s = cad.cam.open.min(c.setups.len() - 1);
+    if c.setups[s].round {
+        cad.set_status("In a rotary axis the bar is held at its end: give the stock more there.");
+        return;
+    }
     let h = placed_hold(cad, &c, s, kind);
     c.setups[s].holds.push(h);
     let i = c.setups[s].holds.len() - 1;
@@ -392,12 +430,49 @@ pub fn new_op(cad: &mut Cad, kind: OpKind) {
     take_picks(cad);
 }
 
+/// A finishing operation whose tool leans along the shape.
+pub fn new_leaning(cad: &mut Cad, kind: OpKind) {
+    new_op(cad, kind);
+    if let Some(e) = &mut cad.cam.edit && let What::Op(i, k) = e.what {
+        e.cam.setups[i].ops[k].lean = 45.0;
+    }
+}
+
+/// An operation to another place, before what is there now; of the same setup
+/// or another. Its toolpaths are to be made again.
+pub fn move_op(cad: &mut Cad, from: (usize, usize), to: (usize, usize)) {
+    let c = cam_or_new(cad);
+    let Some(o) = c.setups.get(from.0).and_then(|s| s.ops.get(from.1)) else { return };
+    let Some(s) = c.setups.get(to.0) else { return };
+    if from.0 == to.0 && (to.1 == from.1 || to.1 == from.1 + 1) {
+        return;
+    }
+    let fits = if s.kind == SetupKind::Lathe { OpKind::LATHE.contains(&o.kind) } else { OpKind::MILL.contains(&o.kind) && (!s.round || o.kind.round()) };
+    if !fits {
+        cad.set_status(format!("{} is not done in {}.", o.kind.name(), s.name));
+        return;
+    }
+    // Toolpaths tell operations by their number.
+    cad.cam.done.retain(|d| d.setup != from.0 && d.setup != to.0);
+    cad.cam.hide();
+    change(cad, |c| {
+        let mut o = c.setups[from.0].ops.remove(from.1);
+        let at = if from.0 == to.0 && to.1 > from.1 { to.1 - 1 } else { to.1 };
+        let l = &c.setups[to.0];
+        if l.ops.iter().any(|x| x.name == o.name) {
+            o.name = l.fresh_name(o.kind);
+        }
+        let l = &mut c.setups[to.0].ops;
+        l.insert(at.min(l.len()), o);
+    });
+}
+
 /// A new operation as one usually has it.
 pub fn suited(c: &mut Cam, setup: usize, kind: OpKind) -> Op {
     let t = c.tool_for(kind);
     let mut op = Op::new(kind, t);
     if let Some(t) = c.tool(t) {
-        op.suit(t, c.stuff);
+        op.suit_in(t, c.stuff, c.setups[setup].round);
     }
     op.name = c.setups[setup].fresh_name(kind);
     op
@@ -443,7 +518,7 @@ pub fn take_picks(cad: &mut Cad) {
             (What::Setup(i), Sel::Face(f)) => {
                 let (r, x) = (cad.out.faces[f].face_ref(), &cad.out.faces[f]);
                 let s = &mut e.cam.setups[i];
-                if s.kind == SetupKind::Lathe && x.axis.is_none() {
+                if (s.kind == SetupKind::Lathe || s.round) && x.axis.is_none() {
                     e.error = Some("Select a round face: the part turns about its axis.".into());
                 } else if !x.planar && x.axis.is_none() {
                     e.error = Some("Select a flat or a round face.".into());
@@ -454,7 +529,7 @@ pub fn take_picks(cad: &mut Cad) {
                 }
             }
             // X goes along an edge.
-            (What::Setup(i), Sel::Edge(x)) if e.cam.setups[i].kind == SetupKind::Mill => {
+            (What::Setup(i), Sel::Edge(x)) if e.cam.setups[i].kind == SetupKind::Mill && !e.cam.setups[i].round => {
                 let (r, s) = (cad.out.edges[x].edge_ref(), &mut e.cam.setups[i]);
                 if !{ let p = &cad.out.edges[x].points; p.iter().all(|q| (*q - r.a).cross((r.b - r.a).normalize_or_zero()).length() < 1e-3) && r.a.distance(r.b) > 1e-3 } {
                     e.error = Some("Select a straight edge for X.".into());
@@ -537,6 +612,9 @@ fn sound(e: &Edit) -> Result<(), String> {
         What::Setup(i) if i == 0 && c.setups[i].stock == Stock::Before => return Err("There is no setup before this one: choose its stock.".into()),
         What::Hold(i, k) => {
             let h = &c.setups[i].holds[k];
+            if c.setups[i].round {
+                return Err("In a rotary axis the bar is held at its end: give the stock more there. Fixtures are for a table.".into());
+            }
             if !(HoldKind::MILL.contains(&h.kind) && c.setups[i].kind == SetupKind::Mill || HoldKind::LATHE.contains(&h.kind) && c.setups[i].kind == SetupKind::Lathe) {
                 return Err(format!("A {} does not go on this machine.", h.kind.name().to_lowercase()));
             }
@@ -545,6 +623,7 @@ fn sound(e: &Edit) -> Result<(), String> {
             }
         }
         What::Setup(i) if c.setups[i].kind == SetupKind::Lathe && !matches!(c.setups[i].stock, Stock::Bar(_)) => return Err("A lathe turns a round bar.".into()),
+        What::Setup(i) if c.setups[i].round && !matches!(c.setups[i].stock, Stock::Bar(_)) => return Err("In a rotary axis it is cut from a round bar.".into()),
         _ => {}
     }
     Ok(())
@@ -596,7 +675,7 @@ fn place(cad: &Cad, c: &Cam, i: usize, points: &[DVec3]) -> (Frame, Block) {
 pub fn standing(c: &Cam, i: usize, at: &(Frame, Block), first: impl FnOnce() -> (Frame, Block)) -> Vec<Solid> {
     let s = &c.setups[i];
     let mut l = hold::solids(&s.holds, &at.1, s.kind);
-    if i > 0 && c.machine.rotary != Rotary::None && s.kind == SetupKind::Mill && c.setups[0].kind == SetupKind::Mill {
+    if i > 0 && c.machine.rotary != Rotary::None && s.kind == SetupKind::Mill && !s.round && c.setups[0].kind == SetupKind::Mill && !c.setups[0].round {
         let (f, b) = first();
         l.extend(hold::solids(&c.setups[0].holds, &b, SetupKind::Mill).into_iter().map(|h| Solid { of: h.of + 1000, ..h.turned(&f, &at.0) }));
     }
@@ -690,14 +769,15 @@ fn sketched(cad: &Cad, id: mendy_document::FeatureId) -> Vec<Vec<DVec3>> {
 struct Seen<'a> {
     cad: &'a Cad,
     frame: &'a Frame,
-    /// The triangles of each face, in the setup's space.
+    /// The triangles of each face, in the setup's space; about an axis they
+    /// are not laid out yet.
     tris: Vec<Vec<[DVec3; 3]>>,
 }
 
 impl<'a> Seen<'a> {
     fn new(cad: &'a Cad, frame: &'a Frame) -> Seen<'a> {
         let m = &cad.out.mesh;
-        let at = |i: u32| { let [x, y, z] = m.positions[i as usize]; frame.to(DVec3::new(x as f64, y as f64, z as f64)) };
+        let at = |i: u32| { let [x, y, z] = m.positions[i as usize]; frame.square(DVec3::new(x as f64, y as f64, z as f64)) };
         let mut tris = vec![vec![]; cad.out.faces.len()];
         for (t, f) in m.indices.chunks_exact(3).zip(&m.tri_face) {
             if let Some(l) = tris.get_mut(*f) {
@@ -711,6 +791,9 @@ impl<'a> Seen<'a> {
     fn open_bores(&self, part: &Shape) -> Vec<Bore> {
         let all: Vec<usize> = (0..self.cad.out.faces.len()).collect();
         let mut b = self.bores(&all);
+        if self.frame.roll.is_some() {
+            return b;
+        }
         // (Not those that something lies over.)
         b.retain(|b| part.top(b.at).is_none_or(|t| t < b.top - 1e-3));
         b
@@ -718,12 +801,31 @@ impl<'a> Seen<'a> {
 
     fn floor(&self, f: usize) -> Option<(Area, f64)> {
         let x = &self.cad.out.faces[f];
+        if let Some(roll) = &self.frame.roll {
+            // Round about the axis, and looking away from it.
+            let (p, d) = x.axis?;
+            let r = x.radius.filter(|r| *r > 0.0 && !x.cone)?;
+            let p = self.frame.square(p);
+            if d.normalize_or_zero().dot(self.frame.axes.x_axis).abs() < 0.9999 || p.y.hypot(p.z) > 1e-2 {
+                return None;
+            }
+            let out: f64 = self.tris[f].iter().map(|t| { let (n, m) = ((t[1] - t[0]).cross(t[2] - t[0]), (t[0] + t[1] + t[2]) / 3.0); n.y * m.y + n.z * m.z }).sum();
+            return (out > 0.0).then(|| (round::seen(&self.tris[f], roll), r - roll.zero));
+        }
         let up = self.frame.axes.z_axis;
         if !x.planar || x.normal.dot(up) < 0.9999 {
             return None;
         }
         let l: Vec<Vec<DVec2>> = self.tris[f].iter().map(|t| t.map(|p| p.truncate()).to_vec()).collect();
         Some((Area::joined(&l), self.frame.to(x.center).z))
+    }
+
+    /// What faces cover, seen from the spindle.
+    fn cover(&self, faces: &[usize]) -> Area {
+        match &self.frame.roll {
+            Some(r) => faces.iter().fold(Area::default(), |a, f| a.union(&round::seen(&self.tris[*f], r))),
+            None => Area::joined(&faces.iter().flat_map(|f| self.seen(*f)).collect::<Vec<_>>()),
+        }
     }
 
     fn seen(&self, f: usize) -> Vec<Vec<DVec2>> {
@@ -742,6 +844,21 @@ impl<'a> Seen<'a> {
         let x = &self.cad.out.faces[f];
         let (p, d) = x.axis?;
         let r = x.radius.filter(|r| *r > 0.0 && !x.cone)?;
+        if let Some(roll) = &self.frame.roll {
+            // A hole that looks straight away from the axis.
+            let (p, u) = (self.frame.square(p), self.frame.axes.transpose() * d.normalize_or_zero());
+            let off = p - DVec3::X * p.x - u * (p - DVec3::X * p.x).dot(u);
+            if u.x.abs() > 0.01 || off.length() > 0.02 {
+                return None;
+            }
+            let all = || self.tris[f].iter().flatten();
+            let mid = all().map(|q| q.dot(u)).fold((f64::MAX, f64::MIN), |s, x| (s.0.min(x), s.1.max(x)));
+            let u = if mid.0 + mid.1 < -1e-6 { -u } else { u };
+            let (lo, hi) = all().map(|q| q.dot(u)).fold((f64::MAX, f64::MIN), |s, x| (s.0.min(x), s.1.max(x)));
+            let into: f64 = self.tris[f].iter().map(|t| { let q = (t[0] + t[1] + t[2]) / 3.0; (t[1] - t[0]).cross(t[2] - t[0]).dot(q - DVec3::X * p.x - u * q.dot(u)) }).sum();
+            let at = roll.to(DVec3::new(p.x, u.y, u.z));
+            return Some((at.truncate(), r, lo - roll.zero, hi - roll.zero, into < 0.0));
+        }
         if d.normalize_or_zero().dot(self.frame.axes.z_axis).abs() < 0.9999 {
             return None;
         }
@@ -773,6 +890,32 @@ impl<'a> Seen<'a> {
         out
     }
 
+    /// A line on the part, in the setup's space.
+    fn laid(&self, l: &[DVec3]) -> Vec<DVec3> {
+        let l: Vec<DVec3> = l.iter().map(|p| self.frame.square(*p)).collect();
+        self.frame.roll.map_or(l.clone(), |r| round::line(&l, &r))
+    }
+
+    /// The lines of a sketch there; about an axis they are wrapped around the
+    /// part, as long as they are drawn.
+    fn drawn(&self, id: mendy_document::FeatureId, part: &Shape) -> Result<Vec<Vec<DVec3>>, String> {
+        let all = sketched(self.cad, id);
+        let Some(roll) = self.frame.roll else { return Ok(all.iter().map(|l| self.laid(l)).collect()) };
+        let Some(f) = self.cad.out.frames.get(&id) else { return Ok(vec![]) };
+        let mut n = self.frame.axes.transpose() * f.normal();
+        if n.x.abs() > 0.01 {
+            return Err("A sketch to be wrapped around the part has to lie along its axis, as on a plane beside it.".into());
+        }
+        // The side of the axis its plane is on.
+        if self.frame.square(f.origin).dot(n) < -1e-6 {
+            n = -n;
+        }
+        let r = part.hi.z + roll.zero;
+        let mid = roll.to(DVec3::new(0.0, n.y, n.z)).y;
+        let across = DVec3::new(0.0, n.z, -n.y);
+        Ok(all.into_iter().map(|l| l.into_iter().map(|p| { let p = self.frame.square(p); DVec3::new(p.x, mid + p.dot(across) / r * roll.r, part.hi.z) }).collect()).collect())
+    }
+
     fn sight(&self, op: &Op, part: &Shape, lathe: bool) -> Result<Sight, String> {
         let cad = self.cad;
         let gone = |what: &str| format!("{what} it was given is gone from the part. Edit it.");
@@ -781,29 +924,45 @@ impl<'a> Seen<'a> {
         let edges = op.edges.iter().map(|e: &EdgeRef| crate::scene::find_edge(cad, e).filter(|x| near(cad.out.edges[*x].edge_ref().mid, e.mid)).ok_or_else(|| gone("An edge"))).collect::<Result<Vec<_>, _>>()?;
         let mut s = Sight { some: !(faces.is_empty() && edges.is_empty() && op.sketches.is_empty()), ..Default::default() };
         s.floors = faces.iter().filter_map(|f| self.floor(*f)).collect();
-        s.faces = Area::joined(&faces.iter().flat_map(|f| self.seen(*f)).collect::<Vec<_>>());
+        s.faces = self.cover(&faces);
         s.bores = self.bores(&faces);
         // A drill is also told by the round edge of a hole.
-        if matches!(op.kind, OpKind::Drill | OpKind::ThreadMill) {
+        if matches!(op.kind, OpKind::Drill | OpKind::ThreadMill | OpKind::HelixBore) {
             for e in &edges {
                 let on: Vec<usize> = (0..cad.out.faces.len()).filter(|f| cad.out.faces[*f].edges.contains(e)).collect();
                 s.bores.extend(self.bores(&on));
             }
         }
-        if !s.some && op.kind == OpKind::Drill && !lathe {
+        if !s.some && matches!(op.kind, OpKind::Drill | OpKind::HelixBore) && !lathe {
             s.bores = self.open_bores(part);
         }
         s.spans = faces.iter().filter_map(|f| self.round(*f)).map(|(_, r, lo, hi, _)| (lo, hi, r)).collect();
         let own = |e: &usize| { let e = &cad.out.edges[*e]; if e.fine.len() > e.points.len() { e.fine.clone() } else { e.points.clone() } };
         s.lines = chained(edges.iter().map(own).collect());
+        s.lines.iter_mut().for_each(|l| *l = self.laid(l));
         for id in &op.sketches {
-            let l = sketched(cad, *id);
+            let l = self.drawn(*id, part)?;
             if l.is_empty() {
                 return Err(gone("A sketch"));
             }
             s.lines.extend(l);
         }
-        s.lines.iter_mut().flatten().for_each(|p| *p = self.frame.to(*p));
+        if op.kind == OpKind::Swarf {
+            s.walls = faces.iter().map(|f| self.tris[*f].clone()).collect();
+        }
+        if self.frame.roll.is_some() && !faces.is_empty() && s.floors.is_empty() && matches!(op.kind, OpKind::Pocket | OpKind::SlotMill | OpKind::PeelMill | OpKind::Contour | OpKind::Face) {
+            return Err("In a rotary axis a floor is a round face about that axis. For other shapes take Area Clearance and a finishing cut.".into());
+        }
+        let area = |id: &Option<mendy_document::FeatureId>, what: &str| match id {
+            None => Ok(None),
+            Some(id) => {
+                let l: Vec<Vec<DVec2>> = self.drawn(*id, part)?.into_iter().filter(|l| l.len() > 3 && l[0].distance(l[l.len() - 1]) < 1e-3).map(|l| l[..l.len() - 1].iter().map(|p| p.truncate()).collect()).collect();
+                let a = Area::of(&l);
+                if a.empty() { Err(format!("The sketch of its {what} has no closed shape, seen from above. Edit it.")) } else { Ok(Some(a)) }
+            }
+        };
+        s.contain = area(&op.contain, "Contain Area")?;
+        s.avoid = area(&op.avoid, "Avoid Area")?;
         Ok(s)
     }
 }
@@ -846,7 +1005,7 @@ fn gather(cad: &Cad, kernel: &Kernel, setup: usize) -> Result<Vec<Todo>, String>
     for i in from..=setup {
         let mut t: Todo = one(cad, &cam, i, &fine, &points)?;
         if i == from && goes_on(&cam, i) {
-            t.0.before = ready(i - 1).map(|d| (d.trial.left.clone(), d.frame.seen_from(&t.1)));
+            t.0.before = ready(i - 1).map(|d| Before { left: d.trial.left.clone(), was: d.frame, now: t.1 });
         }
         out.push(t);
     }
@@ -857,7 +1016,9 @@ fn one(cad: &Cad, cam: &Cam, setup: usize, fine: &[([DVec3; 3], u64)], points: &
     let s = cam.setups[setup].clone();
     let (frame, block) = place(cad, cam, setup, points);
     let holds = standing(cam, setup, &(frame, block), || place(cad, cam, 0, points));
-    let part = Shape::new(fine.iter().map(|t| t.0.map(|p| frame.to(p))).collect());
+    // About an axis it is laid out flat.
+    let square: Vec<[DVec3; 3]> = fine.iter().map(|t| t.0.map(|p| frame.square(p))).collect();
+    let part = Shape::new(match &frame.roll { Some(r) => round::unrolled(&square, r), None => square });
     let mut seen = Seen::new(cad, &frame);
     // As fine as the part is held against, or walls and outlines do not lie
     // on each other.
@@ -865,7 +1026,7 @@ fn one(cad: &Cad, cam: &Cam, setup: usize, fine: &[([DVec3; 3], u64)], points: &
     let mut tris = vec![vec![]; cad.out.faces.len()];
     for (t, id) in fine {
         if let Some(f) = of.get(id) {
-            tris[*f].push(t.map(|p| frame.to(p)));
+            tris[*f].push(t.map(|p| frame.square(p)));
         }
     }
     for (own, t) in seen.tris.iter_mut().zip(tris) {
@@ -885,7 +1046,7 @@ fn one(cad: &Cad, cam: &Cam, setup: usize, fine: &[([DVec3; 3], u64)], points: &
             Sight::default()
         })
     }).collect();
-    Ok((Job { cam, setup, part, block, sights, holds, before: None }, frame, lost))
+    Ok((Job { cam, setup, part, block, sights, holds, before: None, roll: frame.roll, cloud: Default::default() }, frame, lost))
 }
 
 /// Make the toolpaths of a setup, once the kernel is free.
@@ -945,7 +1106,7 @@ fn all(todo: Vec<Todo>, cam: Cam, version: u64, tell: &(dyn Fn(&str, f64) -> boo
     let mut out: Vec<Done> = vec![];
     for (i, (mut job, frame, lost)) in todo.into_iter().enumerate() {
         if let Some(d) = out.last() {
-            job.before = Some((d.trial.left.clone(), d.frame.seen_from(&frame)));
+            job.before = Some(Before { left: d.trial.left.clone(), was: d.frame, now: frame });
         }
         let name = if many > 1.0 { format!("{}: ", cam.setups[job.setup].name) } else { String::new() };
         out.push(made(job, frame, cam.clone(), version, lost, &|what, f| tell(&format!("{name}{what}"), (i as f64 + f) / many))?);
@@ -1025,7 +1186,7 @@ fn go_on(cad: &mut Cad, seconds: f64) {
     c.part = 0.0;
     while c.at < d.trial.bits.len() {
         let b = &d.trial.bits[c.at];
-        let time = b.from.distance(b.to) / if b.feed > 0.0 { b.feed } else { rapid };
+        let time = check::long(&d.job.roll, b) / if b.feed > 0.0 { b.feed } else { rapid };
         if time > c.rest {
             // It is on its way there.
             c.part = c.rest / time;
@@ -1143,7 +1304,11 @@ pub fn programs_of(cad: &Cad, d: &Done) -> Result<Vec<post::Program>, String> {
     }
     // A table that turns: how it gets from the first setup to this one.
     let tilt = match d.cam.setups[0].kind {
-        SetupKind::Mill if d.setup > 0 && d.cam.setups[d.setup].kind == SetupKind::Mill => post::turned(axes_now(cad, &d.cam.setups[0]), axes_now(cad, &d.cam.setups[d.setup]), d.cam.machine.rotary)?,
+        SetupKind::Mill if d.setup > 0 && d.cam.setups[d.setup].kind == SetupKind::Mill && ![0, d.setup].iter().any(|i| d.cam.setups[*i].round) => {
+            let t = post::turned(axes_now(cad, &d.cam.setups[0]), axes_now(cad, &d.cam.setups[d.setup]), d.cam.machine.rotary);
+            // (What one axis cannot do is clamped anew by hand.)
+            if d.cam.machine.rotary.round() { t.unwrap_or(None) } else { t? }
+        }
         _ => None,
     };
     post::write(&d.job, &d.paths, &plain(&format!("{} {}", cad.doc.name, d.cam.setups[d.setup].name)), tilt)
@@ -1215,6 +1380,34 @@ pub fn propose(cad: &Cad, c: &mut Cam, setup: usize) -> Vec<Op> {
     }
     let (frame, block) = frame_of(cad, c, setup);
     let seen = Seen::new(cad, &frame);
+    if let Some(r) = &frame.roll {
+        let thick = (r.r * 0.4).clamp(3.0, 12.0).floor();
+        let own = |c: &mut Cam, k: ToolKind, d: f64| c.tools.iter().find(|t| t.kind == k && (t.diameter - d).abs() < 0.02).map(|t| t.number).unwrap_or_else(|| c.add_tool(k, d));
+        let (mill, ball) = (own(c, ToolKind::EndMill, thick), own(c, ToolKind::BallEnd, (thick / 2.0).max(2.0)));
+        for (k, t) in [(OpKind::Rough, mill), (OpKind::Parallel, ball)] {
+            let c2 = c.clone();
+            add(c, &mut out, k, &|o| {
+                o.tool = t;
+                if let Some(t) = c2.tool(t) { o.suit(t, c2.stuff) }
+                // All round, step by step along the axis.
+                if k == OpKind::Parallel { o.angle = 90.0 }
+            });
+        }
+        let faces: Vec<usize> = (0..cad.out.faces.len()).collect();
+        let mut had: Vec<f64> = vec![];
+        for b in seen.bores(&faces) {
+            if !had.iter().any(|r| (r - b.r).abs() < 0.01) && b.r <= 10.0 {
+                had.push(b.r);
+                let t = own(c, ToolKind::Drill, b.r * 2.0);
+                let c2 = c.clone();
+                add(c, &mut out, OpKind::Drill, &|o| {
+                    o.tool = t;
+                    if let Some(t) = c2.tool(t) { o.suit(t, c2.stuff) }
+                });
+            }
+        }
+        return out;
+    }
     let part = Shape::new(seen.tris.concat());
     let f = &cad.out.faces;
     let (top, low) = (part.hi.z, part.lo.z);
@@ -1265,7 +1458,8 @@ pub fn propose(cad: &Cad, c: &mut Cam, setup: usize) -> Vec<Op> {
     let thin = least(deep / 8.0, thick).max(3.0);
     if thin < thick * 0.75 {
         let n = own(c, ToolKind::EndMill, thin, block.hi.z - low + 3.0);
-        clear(c, &mut out, n, thin, thick);
+        // (It goes only where the thick one left something.)
+        clear(c, &mut out, n, thin, 0.0);
     }
     // The walls about floors and openings, with the thickest that gets in.
     let bores = seen.open_bores(&part);

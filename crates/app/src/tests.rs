@@ -4234,6 +4234,57 @@ fn one_body_exported() {
     assert!(matches!(r.cad().cam.edit.as_ref().unwrap().what, What::Setup(1)));
 }
 
+/// Operations dragged to other places, and a tool out of the library.
+#[test] fn cam_operations_dragged() {
+    use crate::cam;
+    use mendy_document::cam::{OpKind, SetupKind, Stuff};
+    let mut r = Rig::new();
+    r.block();
+    r.cad().home = false;
+    r.cad().cm_tab = crate::state::CmTab::Cam;
+    cam::new_setup(r.cad(), SetupKind::Mill);
+    cam::accept(r.cad());
+    for k in [OpKind::Face, OpKind::Rough, OpKind::Contour] {
+        cam::new_op(r.cad(), k);
+        cam::accept(r.cad());
+    }
+    cam::new_opposite(r.cad(), 0);
+    cam::accept(r.cad());
+    let names = |r: &mut Rig| -> Vec<Vec<String>> { r.cad().doc.cam.as_ref().unwrap().setups.iter().map(|s| s.ops.iter().map(|o| o.name.clone()).collect()).collect() };
+    let was = names(&mut r);
+    // Down, back up, and nowhere: before itself or the next.
+    cam::move_op(r.cad(), (0, 0), (0, 3));
+    assert_eq!(names(&mut r)[0], [1, 2, 0].map(|i: usize| was[0][i].clone()));
+    cam::move_op(r.cad(), (0, 2), (0, 0));
+    assert_eq!(names(&mut r), was);
+    cam::move_op(r.cad(), (0, 1), (0, 2));
+    assert_eq!(names(&mut r), was);
+    // To the other setup, and back in one step of Undo.
+    cam::move_op(r.cad(), (0, 0), (1, 0));
+    assert_eq!(names(&mut r), [vec![was[0][1].clone(), was[0][2].clone()], vec![was[0][0].clone()]]);
+    r.cad().undo();
+    assert_eq!(names(&mut r), was);
+    // In a rotary axis: the round setup, and what is not done there.
+    cam::new_round(r.cad());
+    let e = r.cad().cam.edit.as_ref().unwrap();
+    let i = e.cam.setups.len() - 1;
+    assert!(e.cam.setups[i].round && e.cam.machine.rotary.round());
+    let c = r.cad().cam.edit.as_ref().unwrap().cam.clone();
+    let (f, b) = cam::frame_of(r.cad(), &c, i);
+    assert!(f.roll.is_some() && b.hi.x > b.lo.x);
+    cam::accept(r.cad());
+    cam::new_op(r.cad(), OpKind::HelixBore);
+    r.cad().cam.edit = None;
+    cam::move_op(r.cad(), (0, 1), (i, 0));
+    assert_eq!(names(&mut r)[i].len(), 1);
+    // A tool from the library is there once.
+    r.cad().cam.shelf.ready();
+    let e = r.cad().cam.shelf.list.iter().find(|e| e.tool.name.contains("Tap")).unwrap().clone();
+    assert_eq!(e.stuff, Stuff::Aluminum);
+    let mut c = r.cad().doc.cam.as_deref().unwrap().clone();
+    assert_eq!(cam::shelf::take(&mut c, &e), cam::shelf::take(&mut c, &e));
+}
+
 fn cut_paths(r: &mut Rig, setup: usize) {
     use crate::cam;
     let ctx = bevy_egui::egui::Context::default();

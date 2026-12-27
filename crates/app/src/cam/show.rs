@@ -100,7 +100,7 @@ fn tiled(n: [usize; 2]) -> [usize; 2] {
 
 /// One tile of the stock of a mill, closed towards the outside.
 fn tile(d: &Done, l: &Left, at: [usize; 2]) -> Raw {
-    let Left::Mill { lo, cell, n, z, bottom } = l else { return Raw::default() };
+    let Left::Mill { lo, cell, n, z, bottom, .. } = l else { return Raw::default() };
     let mut r = Raw::default();
     // (As `color` has them, from the deepest on.)
     let shades = [shade(-1.0), shade(0.0), shade(0.3), shade(1.0)];
@@ -119,7 +119,7 @@ fn tile(d: &Done, l: &Left, at: [usize; 2]) -> Raw {
         let mut from = None;
         for x in x0..=x1 {
             let on = x < x1 && there(x, y);
-            if let Some(f) = from.filter(|_| !on) {
+            if let Some(f) = from.filter(|_| !on && d.frame.roll.is_none()) {
                 let (a, b) = (y * n[0] + f, y * n[0] + x);
                 r.quad([place(a, *bottom), place(a + n[0], *bottom), place(b + n[0], *bottom), place(b, *bottom)], [shades[1]; 4]);
                 from = None;
@@ -248,7 +248,9 @@ pub fn lines(cad: &Cad) -> Vec<(Vec<bevy::math::Vec3>, Color)> {
         if last.is_none_or(|l| l.0.distance_squared(b.from) > 1e-12 || l.1 != b.why || l.2 != b.path) {
             out.push((vec![d.frame.back(b.from).as_vec3()], shade(b.why)));
         }
-        out.last_mut().unwrap().0.push(d.frame.back(b.to).as_vec3());
+        // (About an axis a way is bent.)
+        let k = d.frame.roll.map_or(1, |r| ((b.to.y - b.from.y).abs() / r.r / 0.06).ceil().max(1.0) as usize);
+        out.last_mut().unwrap().0.extend((1..=k).map(|i| d.frame.back(b.from.lerp(b.to, i as f64 / k as f64)).as_vec3()));
         last = Some((b.to, b.why, b.path));
     }
     out
@@ -285,8 +287,12 @@ fn hull(mut p: Vec<Pos2>) -> Vec<Pos2> {
 }
 
 /// The tool with its shank and holder, its end at a place.
-fn tool(p: &egui::Painter, f: &Frame, at: DVec3, t: &Tool, to: &dyn Fn(DVec3) -> Pos2) {
-    let ring = |r: f64, z: f64| -> Vec<Pos2> { (0..28).map(|i| { let a = i as f64 / 28.0 * std::f64::consts::TAU; to(f.back(at + DVec3::new(r * a.cos(), r * a.sin(), z))) }).collect() };
+fn tool(p: &egui::Painter, f: &Frame, at: DVec3, up: DVec3, t: &Tool, to: &dyn Fn(DVec3) -> Pos2) {
+    // (Its end at the place, itself along the way it leans.)
+    let (o, u) = f.stand(at, up);
+    let x = u.any_orthonormal_vector();
+    let y = u.cross(x);
+    let ring = |r: f64, z: f64| -> Vec<Pos2> { (0..28).map(|i| { let a = i as f64 / 28.0 * std::f64::consts::TAU; to(o + x * (r * a.cos()) + y * (r * a.sin()) + u * z) }).collect() };
     let body = |rings: Vec<Vec<Pos2>>, c: Color32| { p.add(egui::Shape::convex_polygon(hull(rings.concat()), c, Stroke::new(1.0, Color32::from_black_alpha(110)))); };
     if t.kind.lathe() {
         // The insert, and its bar away from the axis.
@@ -309,9 +315,21 @@ fn tool(p: &egui::Painter, f: &Frame, at: DVec3, t: &Tool, to: &dyn Fn(DVec3) ->
 /// Its block and its zero.
 fn stand(p: &egui::Painter, f: &Frame, b: &Block, to: &dyn Fn(DVec3) -> Pos2, long: f64) {
     let brown = Stroke::new(1.0, Color32::from_rgb(150, 100, 40));
-    let q = |v: DVec3| to(f.back(v));
+    // A bar about X is drawn as it lies.
+    let q = |v: DVec3| to(f.axes * v + f.at);
     let line = |a: DVec3, c: DVec3| p.extend(egui::Shape::dashed_line(&[q(a), q(c)], brown, 6.0, 4.0));
     match b.bar {
+        _ if f.roll.is_some() => {
+            let r = b.hi.z + f.roll.unwrap().zero;
+            let at = |i: usize, x: f64| { let a = i as f64 / 48.0 * std::f64::consts::TAU; DVec3::new(x, r * a.sin(), r * a.cos()) };
+            for i in 0..48 {
+                line(at(i, b.lo.x), at(i + 1, b.lo.x));
+                line(at(i, b.hi.x), at(i + 1, b.hi.x));
+                if i % 12 == 0 {
+                    line(at(i, b.lo.x), at(i, b.hi.x));
+                }
+            }
+        }
         Some((c, r)) => {
             let at = |i: usize, z: f64| { let a = i as f64 / 48.0 * std::f64::consts::TAU; DVec3::new(c.x + r * a.cos(), c.y + r * a.sin(), z) };
             for i in 0..48 {
@@ -329,9 +347,10 @@ fn stand(p: &egui::Painter, f: &Frame, b: &Block, to: &dyn Fn(DVec3) -> Pos2, lo
             }
         }
     }
-    let zero = to(f.at);
+    let o = f.at + f.axes.z_axis * f.roll.map_or(0.0, |r| r.zero);
+    let zero = to(o);
     for (d, c, n) in [(f.axes.x_axis, Color32::from_rgb(210, 40, 40), "X"), (f.axes.y_axis, Color32::from_rgb(30, 150, 50), "Y"), (f.axes.z_axis, Color32::from_rgb(40, 80, 220), "Z")] {
-        let e = to(f.at + d * long);
+        let e = to(o + d * long);
         if zero.distance(e) > 8.0 {
             arrow(p, zero, e, c);
             p.text(e + (e - zero).normalized() * 9.0, Align2::CENTER_CENTER, n, FontId::proportional(13.0), c);
@@ -360,7 +379,7 @@ pub fn overlay(ctx: &egui::Context, vp: egui::Rect, cad: &mut Cad, vi: &ViewInfo
     if let Some(d) = cad.cam.result().cloned() {
         if cad.cam.stock && let Some(b) = d.trial.bits.get(cad.cam.at) {
             if let Some(t) = d.job.cam.tool(d.paths[b.path as usize].tool) {
-                tool(&p, &d.frame, b.from.lerp(b.to, cad.cam.part), t, &to);
+                tool(&p, &d.frame, b.from.lerp(b.to, cad.cam.part), b.up[0].lerp(b.up[1], cad.cam.part).normalize_or(DVec3::Z), t, &to);
             }
         }
         if cad.cam.lines || cad.cam.stock {
@@ -375,6 +394,7 @@ pub fn overlay(ctx: &egui::Context, vp: egui::Rect, cad: &mut Cad, vi: &ViewInfo
             legend(&p, vp, &d);
         }
     }
+    super::shelf::window(ctx, cad);
     // Always there: it is experimental.
     let g = p.layout(NOTE.into(), FontId::proportional(12.0), Color32::from_rgb(90, 55, 0), (vp.width() * 0.6).max(200.0));
     let r = egui::Rect::from_min_size(pos2(vp.left() + 110.0, vp.bottom() - g.size().y - 24.0), g.size() + vec2(16.0, 10.0));
@@ -482,7 +502,7 @@ pub fn fixtures(
 ) {
     use bevy::prelude::{Mesh3d, MeshMaterial3d, StandardMaterial};
     let mut now = vec![];
-    if active(&cad) && let Some((c, i)) = shown(&cad) && (!c.setups[i].holds.is_empty() || i > 0) {
+    if active(&cad) && let Some((c, i)) = shown(&cad) && !c.setups[i].round && (!c.setups[i].holds.is_empty() || i > 0) {
         let at = frame_of(&cad, c, i);
         let edited = cad.cam.edit.as_ref().and_then(|e| if let What::Hold(_, k) = e.what { Some(k) } else { None });
         for s in super::standing(c, i, &at, || frame_of(&cad, c, 0)) {

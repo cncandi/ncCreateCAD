@@ -629,3 +629,59 @@ fn a_slot_does_not_lean_over_the_next() {
         assert!(wants.iter().any(|w| (w - d).abs() < 1e-3), "{far} {deg}: {d} for {wants:?}");
     }
 }
+
+/// The end of an arm leans out over the boss that comes through it: past the
+/// top of the boss the end is whole again. Much of what it sweeps is boss
+/// already, so less comes than the face is large.
+#[test]
+fn a_draft_grows_over_a_boss() {
+    let g = 3f64.to_radians();
+    let arm = Solid::cube(DVec3::new(0.0, -12.0, 0.0), DVec3::new(60.0, 12.0, 60.0));
+    let boss = Solid::cylinder(25.0, DVec3::Z * 60.0).translate(DVec3::new(23.0, 0.0, 15.0));
+    let s = (&arm + &boss).build().unwrap();
+    let end = facing(&s, -DVec3::X).iter().filter(|f| f.center().z < 60.0).map(|f| f.id()).collect::<Vec<_>>();
+    assert_eq!(end.len(), 1);
+    let made = [DVec3::Z, -DVec3::Z].map(|pull| one(s.draft_faces(&end, pull, DVec3::ZERO, DVec3::Z, g)));
+    // How far the boss stands out, and what lies between it and the new end.
+    let out = |y: f64| ((625.0 - y * y).sqrt() - 23.0f64).max(0.0);
+    let n = 4000;
+    let want: f64 = (0..n).map(|i| {
+        let c = out(-12.0 + 24.0 * (i as f64 + 0.5) / n as f64);
+        // (Over the height, in one go: from 0 to 15 all of it, then what is more.)
+        let (k, z) = (g.tan(), |z: f64| (z - c / g.tan()).max(0.0));
+        24.0 / n as f64 * (0.5 * k * 225.0 + 0.5 * k * (z(60.0).powi(2) - z(15.0).powi(2)))
+    }).sum();
+    // Leaning in, it stops at the boss, whose side goes on under it.
+    let m = 1000;
+    let gone: f64 = (0..m * m).map(|i| {
+        let (y, z) = (-12.0 + 24.0 * ((i % m) as f64 + 0.5) / m as f64, 60.0 * ((i / m) as f64 + 0.5) / m as f64);
+        let under = if z < 15.0 { f64::INFINITY } else { (23.0 - (625.0 - y * y).sqrt()).max(0.0) };
+        (24.0 / m as f64) * (60.0 / m as f64) * (z * g.tan()).min(under)
+    }).sum();
+    let came: Vec<f64> = made.iter().map(|m| { let m = m.as_ref().unwrap(); assert!(m.is_valid()); m.volume() - s.volume() }).collect();
+    let (less, more) = (came[0].min(came[1]), came[0].max(came[1]));
+    assert!((more - want).abs() < 1e-4 * want && (less + gone).abs() < 2e-3 * gone, "{came:?} for {want} and {gone}");
+}
+
+/// A narrow flat beside a slanted face leans in: the wedge under the slanted
+/// one stays, and the hole in the flat runs into that face.
+#[test]
+fn a_draft_beside_a_slanted_face() {
+    let (g, slope) = (3f64.to_radians(), 40f64.to_radians().tan());
+    let p = [(10.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0), (0.0, 10.0 * slope)].map(|(x, z)| DVec3::new(x, 0.0, z));
+    let bar = Solid::extrude(&Edge::polygon(&p).unwrap(), DVec3::Y * 18.0).unwrap();
+    let drill = Solid::cylinder(4.0, DVec3::Z * 30.0).translate(DVec3::new(16.5, 9.0, -5.0));
+    let s = (&bar - &drill).build().unwrap();
+    let flat: Vec<u64> = facing(&s, -DVec3::Z).iter().map(|f| f.id()).collect();
+    assert_eq!(flat.len(), 1);
+    let made = [DVec3::X, -DVec3::X].map(|pull| one(s.draft_faces(&flat, pull, DVec3::X * 60.0, DVec3::X, g)));
+    let n = 40000;
+    let want: f64 = (0..n).map(|i| {
+        let x = 30.0 * (i as f64 + 0.5) / n as f64;
+        let high = ((60.0 - x) * g.tan() - ((10.0 - x) * slope).max(0.0)).max(0.0);
+        let hole = 2.0 * (16.0 - (x - 16.5).powi(2)).max(0.0).sqrt();
+        30.0 / n as f64 * high * (18.0 - hole)
+    }).sum();
+    let gone: Vec<f64> = made.iter().flatten().map(|m| { assert!(m.is_valid()); s.volume() - m.volume() }).collect();
+    assert!(gone.iter().any(|v| (v - want).abs() < 1e-4 * want), "{gone:?} for {want}");
+}

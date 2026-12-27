@@ -47,8 +47,36 @@ pub enum Rotary {
     /// It does not: the part is clamped anew.
     #[default]
     None,
+    /// One axis that lies along X, or along Y (4 axis).
+    A,
+    B,
+    /// A table that tilts about X or Y, on it one that turns (5 axis).
     Ac,
     Bc,
+}
+
+impl Rotary {
+    pub const ALL: [Rotary; 5] = [Rotary::None, Rotary::A, Rotary::B, Rotary::Ac, Rotary::Bc];
+    pub fn name(self) -> &'static str {
+        match self {
+            Rotary::None => "None: clamp the part anew",
+            Rotary::A => "A, along X (4 axis)",
+            Rotary::B => "B, along Y (4 axis)",
+            Rotary::Ac => "A and C table (5 axis)",
+            Rotary::Bc => "B and C table (5 axis)",
+        }
+    }
+    /// One that a part can lie in and be turned about all round.
+    pub fn round(self) -> bool {
+        matches!(self, Rotary::A | Rotary::B)
+    }
+    pub fn table(self) -> bool {
+        matches!(self, Rotary::Ac | Rotary::Bc)
+    }
+    /// The word for the axis that is not C.
+    pub fn letter(self) -> &'static str {
+        if matches!(self, Rotary::B | Rotary::Bc) { "B" } else { "A" }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,11 +93,19 @@ pub struct Machine {
     /// It changes tools by itself; else it stops for each.
     pub changer: bool,
     pub rotary: Rotary,
+    /// Its rotary axes count the other way round.
+    pub reversed: bool,
+    /// The control keeps the end of the tool in place while the table turns
+    /// (G43.4, G234, TRAORI).
+    pub tcp: bool,
+    /// Without that: where the two axes of the table meet, from the zero of
+    /// the setup.
+    pub pivot: [f64; 3],
 }
 
 impl Default for Machine {
     fn default() -> Self {
-        Machine { post: Post::Grbl, inch: false, max_rpm: 24000.0, min_rpm: 100.0, max_feed: 5000.0, rapid: 5000.0, changer: false, rotary: Rotary::None }
+        Machine { post: Post::Grbl, inch: false, max_rpm: 24000.0, min_rpm: 100.0, max_feed: 5000.0, rapid: 5000.0, changer: false, rotary: Rotary::None, reversed: false, tcp: false, pivot: [0.0; 3] }
     }
 }
 
@@ -469,18 +505,29 @@ pub struct Setup {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<Hold>,
     pub apart: f64,
+    /// The part lies in a rotary axis along X and is cut all round: the tool
+    /// always points at the axis.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub round: bool,
     pub ops: Vec<Op>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { name: "Mill Setup 1".into(), kind: SetupKind::Mill, up: Way { toward: Toward::Y, reverse: false }, face: None, flip: false, along: None, against: false, turned: 0.0, tilt: [0.0; 2], origin: Origin::default(), stock: Stock::default(), clearance: 10.0, retract: 2.0, offset: 1, holds: vec![], apart: 1.0, ops: vec![] }
+        Setup { name: "Mill Setup 1".into(), kind: SetupKind::Mill, up: Way { toward: Toward::Y, reverse: false }, face: None, flip: false, along: None, against: false, turned: 0.0, tilt: [0.0; 2], origin: Origin::default(), stock: Stock::default(), clearance: 10.0, retract: 2.0, offset: 1, holds: vec![], apart: 1.0, round: false, ops: vec![] }
     }
 }
 
 impl Setup {
     /// The setup's X, Y and Z in the part's space; `axis` is that of its face.
     pub fn axes(&self, axis: Option<DVec3>) -> DMat3 {
+        if self.round {
+            // X along the axis it turns about.
+            let x = axis.filter(|n| n.length_squared() > 0.5).unwrap_or_else(|| self.up.toward.vector().unwrap_or(DVec3::X)).normalize_or(DVec3::X) * if self.up.reverse { -1.0 } else { 1.0 };
+            let up = if x.y.abs() > 0.9 { DVec3::Z } else { DVec3::Y };
+            let z = glam::DQuat::from_axis_angle(x, self.turned.to_radians()) * (up - x * up.dot(x)).normalize();
+            return DMat3::from_cols(x, z.cross(x), z);
+        }
         let up = axis.or(self.face.map(|f| f.normal)).filter(|n| n.length_squared() > 0.5).unwrap_or_else(|| self.up.toward.vector().unwrap_or(DVec3::Y) * if self.up.reverse { -1.0 } else { 1.0 }).normalize_or(DVec3::Y);
         let up = if self.flip && self.kind == SetupKind::Mill && self.face.is_some() { -up } else { up };
         let side = if up.x.abs() > 0.9 { DVec3::Y } else { DVec3::X };
@@ -521,6 +568,12 @@ pub enum OpKind {
     ThreadMill,
     Engrave,
     VCarve,
+    /// Wide round holes, in a helix.
+    HelixBore,
+    /// Along the middle of a slot.
+    SlotMill,
+    /// Between two walls, in loops that bite evenly.
+    PeelMill,
     /// Of shapes that are not flat.
     Rough,
     Parallel,
@@ -528,6 +581,14 @@ pub enum OpKind {
     Scallop,
     Radial,
     Spiral,
+    /// The flat places of a shape, each at its height.
+    FlatArea,
+    /// Along inside corners.
+    Pencil,
+    /// Lines laid on the shape.
+    Project,
+    /// Leaning walls with the side of the tool, five axes at once.
+    Swarf,
     TurnFace,
     TurnRough,
     TurnFinish,
@@ -539,7 +600,7 @@ pub enum OpKind {
 }
 
 impl OpKind {
-    pub const MILL: [OpKind; 14] = [OpKind::Face, OpKind::Pocket, OpKind::Contour, OpKind::Drill, OpKind::Chamfer, OpKind::ThreadMill, OpKind::Engrave, OpKind::VCarve, OpKind::Rough, OpKind::Parallel, OpKind::Waterline, OpKind::Scallop, OpKind::Radial, OpKind::Spiral];
+    pub const MILL: [OpKind; 21] = [OpKind::Face, OpKind::Pocket, OpKind::Contour, OpKind::Drill, OpKind::Chamfer, OpKind::ThreadMill, OpKind::Engrave, OpKind::VCarve, OpKind::HelixBore, OpKind::SlotMill, OpKind::PeelMill, OpKind::Rough, OpKind::FlatArea, OpKind::Parallel, OpKind::Waterline, OpKind::Scallop, OpKind::Radial, OpKind::Spiral, OpKind::Pencil, OpKind::Project, OpKind::Swarf];
     pub const LATHE: [OpKind; 9] = [OpKind::TurnFace, OpKind::TurnRough, OpKind::TurnFinish, OpKind::Drill, OpKind::BoreRough, OpKind::BoreFinish, OpKind::Groove, OpKind::TurnThread, OpKind::CutOff];
 
     pub fn name(self) -> &'static str {
@@ -558,6 +619,13 @@ impl OpKind {
             OpKind::Scallop => "Constant Stepover",
             OpKind::Radial => "Radial",
             OpKind::Spiral => "Spiral",
+            OpKind::HelixBore => "Helical Bore",
+            OpKind::SlotMill => "Slot Mill",
+            OpKind::PeelMill => "Peel Mill",
+            OpKind::Swarf => "Swarf Mill",
+            OpKind::FlatArea => "Flat Area",
+            OpKind::Pencil => "Pencil Mill",
+            OpKind::Project => "Curve Project",
             OpKind::TurnFace => "Turn Face",
             OpKind::TurnRough => "Turn Rough",
             OpKind::TurnFinish => "Turn Finish",
@@ -585,6 +653,13 @@ impl OpKind {
             OpKind::Scallop => "Finishes with passes that are the same distance apart on the surface, flat or steep.",
             OpKind::Radial => "Finishes in lines out of the middle, for round shapes.",
             OpKind::Spiral => "Finishes in one spiral out of the middle, for round shapes.",
+            OpKind::HelixBore => "Mills round holes that are wider than the tool, going down in a helix.",
+            OpKind::SlotMill => "Cuts slots along their middle: floors of slots, or lines with a width. In loops where the slot is wider than the tool.",
+            OpKind::PeelMill => "Cuts what stands between two walls, or beside one, at full depth in loops that bite evenly and go back fast.",
+            OpKind::Swarf => "Finishes leaning walls with the side of the tool, which leans along (5 axes at once).",
+            OpKind::FlatArea => "Finishes the flat places of a shape, each in one level. Clear the rest away first.",
+            OpKind::Pencil => "Goes once along the inside corners of a shape, where the tools before left the most.",
+            OpKind::Project => "Cuts the lines of a sketch into a shape, as deep all over as it is told.",
             OpKind::TurnFace => "Turns the end flat.",
             OpKind::TurnRough => "Turns the outside in passes along the axis.",
             OpKind::TurnFinish => "Turns once along the finished outside.",
@@ -603,6 +678,10 @@ impl OpKind {
             OpKind::Face => &[FaceMill, EndMill, BullNose],
             OpKind::Pocket | OpKind::Contour => &[EndMill, BullNose, BallEnd],
             OpKind::Rough => &[EndMill, BullNose, BallEnd],
+            OpKind::HelixBore | OpKind::SlotMill | OpKind::PeelMill | OpKind::Swarf => &[EndMill, BullNose],
+            OpKind::FlatArea => &[EndMill, BullNose, FaceMill],
+            OpKind::Pencil => &[BallEnd, BullNose],
+            OpKind::Project => &[BallEnd, VBit, EndMill],
             OpKind::Drill => &[Drill, SpotDrill, Reamer, Tap],
             OpKind::Chamfer | OpKind::VCarve => &[VBit],
             OpKind::Engrave => &[VBit, BallEnd, EndMill],
@@ -618,6 +697,16 @@ impl OpKind {
     /// Of a shape that is not flat, followed by its height.
     pub fn follows(self) -> bool {
         matches!(self, OpKind::Parallel | OpKind::Waterline | OpKind::Scallop | OpKind::Radial | OpKind::Spiral)
+    }
+
+    /// It can be told to lean its tool (a ball) along the shape.
+    pub fn leans(self) -> bool {
+        self.follows() || matches!(self, OpKind::Pencil | OpKind::Project)
+    }
+
+    /// Done on a part that turns in a rotary axis.
+    pub fn round(self) -> bool {
+        !matches!(self, OpKind::ThreadMill | OpKind::HelixBore | OpKind::Radial | OpKind::Spiral | OpKind::Swarf) && OpKind::MILL.contains(&self)
     }
 
     pub fn by_name(n: &str) -> Option<OpKind> {
@@ -670,6 +759,39 @@ pub enum Coolant {
     Off,
     Flood,
     Mist,
+}
+
+fn none(x: &f64) -> bool {
+    *x == 0.0
+}
+
+/// An operation done in more than one place, in the setup's own X and Y.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Copies {
+    /// So many along X and Y, so far apart.
+    Linear { count: [u32; 2], step: [f64; 2] },
+    /// So many about a point, over so many degrees (360: all round).
+    Circular { count: u32, center: [f64; 2], angle: f64 },
+    /// Once more on the other side of a line across X (or across Y), which
+    /// lies at so much. `alone`: only there.
+    Mirror { y: bool, at: f64, alone: bool },
+}
+
+impl Copies {
+    /// Where each goes: turned about a point, then moved.
+    pub fn places(&self) -> Vec<(f64, [f64; 2], [f64; 2])> {
+        match *self {
+            Copies::Linear { count, step } => (0..count[1].clamp(1, 1000)).flat_map(|y| (0..count[0].clamp(1, 1000)).map(move |x| (0.0, [0.0; 2], [x as f64 * step[0], y as f64 * step[1]]))).collect(),
+            Copies::Circular { count, center, angle } => {
+                let n = count.clamp(1, 1000);
+                // (All round: the last would be on the first.)
+                let each = if angle.abs() > 359.999 { angle / n as f64 } else { angle / (n - 1).max(1) as f64 };
+                (0..n).map(|i| (i as f64 * each, center, [0.0; 2])).collect()
+            }
+            // (Not to be had by turning.)
+            Copies::Mirror { .. } => vec![(0.0, [0.0; 2], [0.0; 2])],
+        }
+    }
 }
 
 /// One thing that is cut. All it can be told is in it; what does not
@@ -726,6 +848,32 @@ pub struct Op {
     pub passes: u32,
     /// Only where a tool so thick did not get to (0: everywhere).
     pub rest: f64,
+    /// All of it, also what the operations before have cut already.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
+    /// Beside each other, toward the wall, and how far apart.
+    pub cuts: u32,
+    pub cut_step: f64,
+    /// The last pass once more, for what the tool was bent away.
+    pub spring: u32,
+    /// The control corrects the wear of the tool (G41, G42).
+    pub wear: bool,
+    /// The middle of the tool stays in this sketch, the tool out of that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contain: Option<FeatureId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avoid: Option<FeatureId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<Copies>,
+    /// The feed in inside corners, percent of the usual one.
+    pub corner_feed: f64,
+    /// The way back of a loop, percent of the feed.
+    pub back_feed: f64,
+    /// Most degrees the tool may lean out of the upright, five axes at once
+    /// (0: it does not); and how far it stays off the surface's own way.
+    #[serde(skip_serializing_if = "none")]
+    pub lean: f64,
+    pub lean_off: f64,
     pub tolerance: f64,
     /// Its own, in place of the tool's.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -754,9 +902,9 @@ impl Op {
             sketches: vec![],
             suppressed: false,
             depth: None,
-            through: if kind == OpKind::Contour { 0.2 } else { 1.0 },
+            through: match kind { OpKind::Contour => 0.2, OpKind::Swarf => 0.0, _ => 1.0 },
             step_down: 2.0,
-            step_over: if kind.follows() { 0.5 } else if kind == OpKind::Face { 0.6 } else { 0.45 },
+            step_over: if kind.follows() { 0.5 } else if matches!(kind, OpKind::SlotMill | OpKind::PeelMill) { 0.12 } else if kind == OpKind::Face { 0.6 } else { 0.45 },
             leave: if matches!(kind, OpKind::Rough | OpKind::TurnRough | OpKind::BoreRough) { 0.3 } else { 0.0 },
             leave_floor: if kind == OpKind::Rough { 0.3 } else { 0.0 },
             finish: false,
@@ -772,12 +920,24 @@ impl Op {
             tab_height: 1.0,
             peck: 0.0,
             dwell: 0.0,
-            width: 0.5,
+            width: if matches!(kind, OpKind::SlotMill | OpKind::PeelMill) { 0.0 } else { 0.5 },
             thread: 0.0,
             pitch: 0.0,
             left_hand: false,
             passes: if kind == OpKind::TurnThread { 6 } else { 1 },
             rest: 0.0,
+            again: false,
+            cuts: 1,
+            cut_step: 1.0,
+            spring: 0,
+            wear: false,
+            contain: None,
+            avoid: None,
+            copies: None,
+            corner_feed: 100.0,
+            back_feed: 200.0,
+            lean: 0.0,
+            lean_off: 15.0,
             tolerance: 0.01,
             rpm: None,
             feed: None,
@@ -794,6 +954,9 @@ impl Op {
             if self.kind.follows() {
                 self.step_over = round(t.diameter * 0.08);
             }
+            if matches!(self.kind, OpKind::PeelMill | OpKind::Swarf) {
+                self.step_down = round(t.flute * 0.8);
+            }
             self.lead = round(t.diameter * 0.25);
         }
         if t.kind == ToolKind::Drill {
@@ -801,6 +964,15 @@ impl Op {
         }
         if t.kind.lathe() {
             self.step_down = 1.0;
+        }
+    }
+
+    /// The same where the part turns in a rotary axis: the flat end of a tool
+    /// leaves flats about it, so what is faced goes in small steps.
+    pub fn suit_in(&mut self, t: &Tool, stuff: Stuff, round: bool) {
+        self.suit(t, stuff);
+        if round && self.kind == OpKind::Face && t.diameter > 0.0 {
+            self.step_over = (2.0 / t.diameter).clamp(0.05, 0.6);
         }
     }
 }
@@ -822,6 +994,50 @@ impl Cam {
             c.add_tool(k, d);
         }
         c
+    }
+
+    /// The usual order: the top, the rough work, floors and walls, shapes,
+    /// holes from the center drill to the tap, edges and letters, and last what
+    /// cuts the part out. Mills from thick to thin, drills from thin to thick;
+    /// else as they were.
+    pub fn sort_ops(&mut self, setup: usize) {
+        let tools: Vec<Tool> = self.tools.clone();
+        let Some(s) = self.setups.get_mut(setup) else { return };
+        let key = |o: &Op| {
+            let t = tools.iter().find(|t| t.number == o.tool);
+            let kind = t.map(|t| t.kind);
+            let d = t.map_or(0, |t| (t.diameter * 1000.0) as i64);
+            let whole = o.faces.is_empty() && o.edges.is_empty() && o.sketches.is_empty();
+            let rank = match o.kind {
+                OpKind::Face | OpKind::TurnFace => 0,
+                OpKind::Rough => 1,
+                OpKind::Pocket | OpKind::PeelMill => 2,
+                OpKind::SlotMill => 5,
+                OpKind::Swarf => 6,
+                OpKind::Contour if o.tabs > 0 || whole && o.side == Side::Outside => 30,
+                OpKind::Contour if o.leave > 0.0 => 3,
+                OpKind::FlatArea => 4,
+                OpKind::Contour => 5,
+                k if k.follows() => 6,
+                OpKind::Pencil => 7,
+                OpKind::Drill => match kind { Some(ToolKind::SpotDrill) => 8, Some(ToolKind::Reamer) => 11, Some(ToolKind::Tap) => 13, _ => 9 },
+                OpKind::HelixBore => 10,
+                OpKind::ThreadMill => 12,
+                // (The drill goes first: a bar has to get in.)
+                OpKind::TurnRough => 14,
+                OpKind::BoreRough => 15,
+                OpKind::TurnFinish => 16,
+                OpKind::BoreFinish => 17,
+                OpKind::Groove => 18,
+                OpKind::TurnThread => 19,
+                OpKind::Chamfer => 20,
+                OpKind::Project | OpKind::Engrave | OpKind::VCarve => 21,
+                OpKind::CutOff => 31,
+                _ => 6,
+            };
+            (rank, if o.kind == OpKind::Drill { d } else { -d })
+        };
+        s.ops.sort_by_key(key);
     }
 
     pub fn tool(&self, n: u32) -> Option<&Tool> {

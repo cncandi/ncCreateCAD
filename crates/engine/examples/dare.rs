@@ -467,6 +467,11 @@ fn main() {
                 (v - q.0).abs() < 1e-6 * v.abs() || (v - q.0).abs() < 1e-3 * (q.0 - his.0).abs()
             }) } { "their sum" } else { say };
             println!("{name}|{kind} {what}|{say}|{:+.5} {} {} {:.1}s|{:+.5} {} {} {:.1}s", p.0 - was.0, p.1, p.2, p.3, q.0 - his.0, q.1, q.2, q.3);
+            // THEIRS=<folder>: what only OCCT made, to be looked at by itself.
+            if say == "ONLY OCCT" && let Some(to) = std::env::var_os("THEIRS") {
+                let mut b = vec![];
+                if x.write_step(&mut b).is_ok() { let _ = std::fs::write(std::path::Path::new(&to).join(format!("{name}~{kind}.step")), b); }
+            }
             // KEEP=<folder>: what ours made, to be looked at by itself.
             if (good(&q, &his) || std::env::var_os("KEEPALL").is_some() && q.2.is_empty()) && let Some(to) = std::env::var_os("KEEP") {
                 let mut b = vec![];

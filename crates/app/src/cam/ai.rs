@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 type Answer = Result<Value, String>;
 
-pub const ARGS: &str = r#"{"setup":{"type":"object","description":"How the part lies in the machine. With the name of one there is, that is changed and opened; else a new one is made. type: mill or lathe. up: which way of the part looks to the spindle (lathe: away from the chuck): x, y, z, -x, -y, -z. face: [x,y,z] on a flat face that is to look up, or on the round face a lathe turns it about. flip: that face lies on the table. x_along: an edge ([x,y,z] on it) that X goes along, against: the other way. turned: degrees about the spindle; tilt: [about X, about Y] degrees. opposite: the name of a setup, turned over. stock: {\"block\": [x-, x+, y-, y+, below, above]} or {\"bar\": [on the radius, below, above]}, mm more than the part, or \"before\": what the setup before leaves (usual for the second and later ones). apart: mm the tools stay away from fixtures. origin: {x, y, z: -1, 0 or 1 (low side, middle, high side), stock: on the block (true) or on the part}. clearance, retract: mm over the stock. offset: 1 is G54","properties":{"name":{"type":"string"},"type":{"type":"string","enum":["mill","lathe"]},"up":{"type":"string"},"face":{"type":"array"},"turned":{"type":"number"},"flip":{"type":"boolean"},"x_along":{},"against":{"type":"boolean"},"tilt":{"type":"array"},"opposite":{"type":"string"},"apart":{"type":"number"},"stock":{},"origin":{"type":"object"},"clearance":{"type":"number"},"retract":{"type":"number"},"offset":{"type":"integer"}}},"fixtures":{"type":"array","description":"What holds the stock of this setup: toolpaths go around it, and it is checked. type: Vise, Clamp, Screw, Block; on a lathe Chuck, Tailstock. With the name of one there is, that is changed ({\"name\", \"delete\": true} takes it out). Without more it is put where one usually would. at: [x, y] mm from the middle of the stock (the end of a strap; a vise only along its jaws). turned: degrees (a vise presses along Y with 0, along X with 90; a strap comes from +X with 0, from the left with 180). grip: mm between the jaws. wide (jaw or strap width, diameter), long, thick, high (jaws; stud over a strap), down (mm below the top of the stock), part: a vise holds the finished sides, suppressed","items":{"type":"object"}},"operations":{"type":"array","description":"In the order they are cut. With the name of one there is, that is changed ({\"name\", \"delete\": true} takes it out); else type is needed: Face Mill, Pocket, Contour, Drill, Chamfer, Thread Mill, Engrave, V-Carve, Area Clearance, Parallel, Z Level, Constant Stepover, Radial, Spiral; on a lathe Turn Face, Turn Rough, Turn Finish, Drill, Bore Rough, Bore Finish, Groove, Turn Thread, Cut Off. tool: a number of the tool table, or {\"kind\": \"EndMill\", \"diameter\": 6, ...}, which is found or added. faces, edges: points [x,y,z] on them (or indexes); sketches: names. Without any, the whole part is meant. The rest are its parameters, in mm and degrees: depth, through, step_down, step_over (part of the diameter; mm for Parallel to Spiral), leave, leave_floor, finish, pattern (Offset, Zigzag, Adaptive), side (Outside, Inside, On), climb, entry (Ramp, Helix, Plunge), ramp, lead, angle, tabs, tab_width, tab_height, peck, dwell, width, thread, pitch, left_hand, passes, rest, tolerance, rpm, feed, plunge, coolant (Off, Flood, Mist), suppressed","items":{"type":"object"}},"plan":{"type":"boolean","description":"Add the operations one usually has for this part and setup"},"machine":{"type":"object","description":"post (Grbl, LinuxCnc, Mach3, Fanuc, Haas, Sinumerik), inch, max_rpm, min_rpm, max_feed, rapid (mm/min), changer, rotary (None, Ac, Bc)"},"stuff":{"type":"string","description":"What is cut, for the speeds of new tools: Wood, Plastic, Aluminum, Brass, CastIron, Steel, Stainless, Titanium; else from the material of the part"},"tools":{"type":"array","description":"Tools to add or, by number, to change: number, kind (EndMill, BallEnd, BullNose, FaceMill, Drill, SpotDrill, Reamer, Tap, VBit, ThreadMill, Turning, Boring, Grooving, Threading), diameter, corner, angle, tip, flutes, flute, length, shank, holder, rpm, feed, plunge, pitch","items":{"type":"object"}},"generate":{"type":"boolean","description":"Make and try out the toolpaths (true unless told)"}}"#;
+pub const ARGS: &str = r#"{"setup":{"type":"object","description":"How the part lies in the machine. With the name of one there is, that is changed and opened; else a new one is made. type: mill, lathe or rotary (4 axis: the part turns about an axis that lies along the setup's X, and is cut all round; give the machine rotary A or B). up: which way of the part looks to the spindle (lathe: away from the chuck): x, y, z, -x, -y, -z. face: [x,y,z] on a flat face that is to look up, or on the round face a lathe or a rotary axis turns it about (up is that axis for rotary). flip: that face lies on the table. x_along: an edge ([x,y,z] on it) that X goes along, against: the other way. turned: degrees about the spindle; tilt: [about X, about Y] degrees. opposite: the name of a setup, turned over. stock: {\"block\": [x-, x+, y-, y+, below, above]} or {\"bar\": [on the radius, below, above]}, mm more than the part, (rotary: on the radius, held end, free end) or \"before\": what the setup before leaves (usual for the second and later ones). apart: mm the tools stay away from fixtures. origin: {x, y, z: -1, 0 or 1 (low side, middle, high side), stock: on the block (true) or on the part}. clearance, retract: mm over the stock. offset: 1 is G54","properties":{"name":{"type":"string"},"type":{"type":"string","enum":["mill","lathe","rotary"]},"up":{"type":"string"},"face":{"type":"array"},"turned":{"type":"number"},"flip":{"type":"boolean"},"x_along":{},"against":{"type":"boolean"},"tilt":{"type":"array"},"opposite":{"type":"string"},"apart":{"type":"number"},"stock":{},"origin":{"type":"object"},"clearance":{"type":"number"},"retract":{"type":"number"},"offset":{"type":"integer"}}},"fixtures":{"type":"array","description":"What holds the stock of this setup: toolpaths go around it, and it is checked. type: Vise, Clamp, Screw, Block; on a lathe Chuck, Tailstock. With the name of one there is, that is changed ({\"name\", \"delete\": true} takes it out). Without more it is put where one usually would. at: [x, y] mm from the middle of the stock (the end of a strap; a vise only along its jaws). turned: degrees (a vise presses along Y with 0, along X with 90; a strap comes from +X with 0, from the left with 180). grip: mm between the jaws. wide (jaw or strap width, diameter), long, thick, high (jaws; stud over a strap), down (mm below the top of the stock), part: a vise holds the finished sides, suppressed","items":{"type":"object"}},"operations":{"type":"array","description":"In the order they are cut. With the name of one there is, that is changed ({\"name\", \"delete\": true} takes it out); else type is needed: Face Mill, Pocket, Contour, Drill, Chamfer, Thread Mill, Engrave, V-Carve, Helical Bore, Slot Mill (floors of slots, or lines with width; pattern Adaptive: in loops), Peel Mill (edges of two walls, or one and width), Area Clearance, Flat Area, Parallel, Z Level, Constant Stepover, Radial, Spiral, Pencil Mill, Curve Project, Swarf Mill (leaning walls with the side of the tool, 5 axis); on a lathe Turn Face, Turn Rough, Turn Finish, Drill, Bore Rough, Bore Finish, Groove, Turn Thread, Cut Off. tool: a number of the tool table, or {\"kind\": \"EndMill\", \"diameter\": 6, ...}, which is found or added, or {\"library\": \"name\"} of the user's tool library. faces, edges: points [x,y,z] on them (or indexes); sketches: names. Without any, the whole part is meant. The rest are its parameters, in mm and degrees: depth, through, step_down, step_over (part of the diameter; mm for Parallel to Spiral), leave, leave_floor, finish, pattern (Offset, Zigzag, Adaptive), side (Outside, Inside, On), climb, entry (Ramp, Helix, Plunge), ramp, lead, angle, tabs, tab_width, tab_height, peck, dwell, width, thread, pitch, left_hand, passes, again (each clearing operation takes only what those before it left; true: all of it once more), rest (diameter of a thicker tool before: only where that did not get to), cuts and cut_step (Contour: side passes, mm between them), spring (passes), wear (G41, G42), contain and avoid (names of closed sketches the tool stays in, or out of), copies ({\"Linear\": {\"count\": [nx, ny], \"step\": [dx, dy]}} or {\"Circular\": {\"count\", \"center\": [x, y], \"angle\"}} or {\"Mirror\": {\"y\": false (left and right), \"at\": mm, \"alone\": false}} in the setup's X and Y), corner_feed (percent of the feed in inside corners, 100 is off), back_feed (percent, way back of the loops of Slot and Peel Mill), lean and lean_off (Parallel, Z Level, Constant Stepover, Radial, Spiral, Pencil Mill, Curve Project with a BallEnd: degrees the tool may lean along the shape, 5 axes at once, 0 is upright; and degrees off its tip), tolerance, rpm, feed, plunge, coolant (Off, Flood, Mist), suppressed","items":{"type":"object"}},"plan":{"type":"boolean","description":"Add the operations one usually has for this part and setup"},"sort":{"type":"boolean","description":"Put the operations of the setup in the usual order: face, rough from thick to thin tools, floors and walls, shapes, holes, edges, and last what cuts the part out"},"machine":{"type":"object","description":"post (Grbl, LinuxCnc, Mach3, Fanuc, Haas, Sinumerik), inch, max_rpm, min_rpm, max_feed, rapid (mm/min), changer, rotary (None; A or B: one axis along X or Y, 4 axis; Ac or Bc: a table that tilts and turns, 5 axis), reversed (they count the other way), tcp (the control follows the table), pivot ([x,y,z] where the axes of the table meet, from the zero, without tcp)"},"stuff":{"type":"string","description":"What is cut, for the speeds of new tools: Wood, Plastic, Aluminum, Brass, CastIron, Steel, Stainless, Titanium; else from the material of the part"},"tools":{"type":"array","description":"Tools to add or, by number, to change: number, kind (EndMill, BallEnd, BullNose, FaceMill, Drill, SpotDrill, Reamer, Tap, VBit, ThreadMill, Turning, Boring, Grooving, Threading), diameter, corner, angle, tip, flutes, flute, length, shank, holder, rpm, feed, plunge, pitch","items":{"type":"object"}},"save_to_library":{"type":"array","description":"Numbers of tools to keep in the user's tool library, for every part. Only when the user wants it","items":{"type":"integer"}},"generate":{"type":"boolean","description":"Make and try out the toolpaths (true unless told)"}}"#;
 
 pub const PROGRAM: &str = r#"{"setup":{"type":"string","description":"Name of the setup; else the open one"},"save":{"type":"string","description":"A file to write; with several tools and no changer one for each, with its number behind the name"},"report":{"type":"string","description":"A PDF file to write the job report to: for each setup a picture of the part in its stock with zero and fixtures, and tables of programs and tools"}}"#;
 
@@ -35,12 +35,25 @@ fn object(v: &Value) -> Result<&Map<String, Value>, String> {
     v.as_object().ok_or_else(|| "An object was expected.".into())
 }
 
+/// The tool library as it is kept.
+fn shelf() -> Vec<super::shelf::Entry> {
+    let mut s = super::shelf::Shelf::default();
+    s.ready();
+    s.list
+}
+
 /// A tool from the table, changed or added.
 fn tool(c: &mut Cam, a: &Value) -> Result<u32, String> {
     if let Some(n) = a.as_u64() {
         return c.tool(n as u32).map(|t| t.number).ok_or_else(|| format!("There is no tool {n}."));
     }
     let o = object(a)?;
+    if let Some(n) = a["library"].as_str() {
+        let l = shelf();
+        let plain = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+        let e = l.iter().find(|e| plain(&e.tool.name) == plain(n)).ok_or_else(|| format!("There is no {n} in the tool library. There are: {}.", l.iter().map(|e| e.tool.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+        return Ok(super::shelf::take(c, e));
+    }
     let kind = match a["kind"].as_str() {
         Some(k) => Some(*ToolKind::ALL.iter().find(|x| { let p = |s: &str| s.to_lowercase().replace([' ', '-', '_'], ""); p(&format!("{x:?}")) == p(k) || p(x.name()) == p(k) }).ok_or_else(|| format!("There is no tool of the kind {k}."))?),
         None => None,
@@ -79,17 +92,25 @@ fn setup(cad: &Cad, c: &mut Cam, a: &Value) -> Result<usize, String> {
     let kind = match a["type"].as_str() {
         None => None,
         Some("mill") => Some(SetupKind::Mill),
+        Some("rotary") => Some(SetupKind::Mill),
         Some("lathe" | "turn") => Some(SetupKind::Lathe),
-        Some(k) => return Err(format!("type is mill or lathe, not {k}.")),
+        Some(k) => return Err(format!("type is mill, lathe or rotary, not {k}.")),
     };
+    let round = a["type"] == "rotary";
     let i = old.unwrap_or_else(|| {
         let i = c.new_setup(kind.unwrap_or_default());
         c.setups[i].up = lies(cad);
         if c.setups[i].kind == SetupKind::Lathe {
             c.setups[i].face = turned_face(cad);
         }
+        if round {
+            make_round(cad, c, i);
+        }
         i
     });
+    if a["type"].is_string() && c.setups[i].round != round {
+        return Err("A setup stays what it is: make another one.".into());
+    }
     if kind.is_some_and(|k| k != c.setups[i].kind) {
         return Err("A setup stays what it is: make another one.".into());
     }
@@ -104,14 +125,14 @@ fn setup(cad: &Cad, c: &mut Cam, a: &Value) -> Result<usize, String> {
     }
     if let Some(u) = a["up"].as_str() {
         s.up = six(u)?;
-        if s.kind == SetupKind::Mill {
+        if s.kind == SetupKind::Mill || s.round {
             s.face = None;
         }
     }
     if !a["face"].is_null() {
         let f = &cad.out.faces[crate::mcp::pick_face(cad, &a["face"])?];
-        if f.axis.is_none() && (!f.planar || s.kind == SetupKind::Lathe) {
-            return Err("The face of a setup is flat, or round for a lathe.".into());
+        if f.axis.is_none() && (!f.planar || s.kind == SetupKind::Lathe || s.round) {
+            return Err("The face of a setup is flat, or round for a lathe and a rotary axis.".into());
         }
         s.face = Some(f.face_ref());
     }
@@ -156,7 +177,7 @@ fn fixture(cad: &Cad, c: &mut Cam, s: usize, a: &Value) -> Result<(), String> {
     sound(&Edit { what: What::Hold(s, i), cam: c.clone(), fresh: false, error: None })
 }
 
-const OWN: [&str; 7] = ["type", "tool", "faces", "edges", "sketches", "delete", "kind"];
+const OWN: [&str; 9] = ["contain", "avoid", "type", "tool", "faces", "edges", "sketches", "delete", "kind"];
 
 fn operation(cad: &Cad, c: &mut Cam, s: usize, a: &Value) -> Result<(), String> {
     let o = object(a)?;
@@ -178,20 +199,20 @@ fn operation(cad: &Cad, c: &mut Cam, s: usize, a: &Value) -> Result<(), String> 
         _ => return Err("An operation needs a type, or the name of one there is.".into()),
     };
     let fits = if c.setups[s].kind == SetupKind::Lathe { &OpKind::LATHE[..] } else { &OpKind::MILL[..] };
-    if !fits.contains(&op.kind) {
+    if !fits.contains(&op.kind) || c.setups[s].round && !op.kind.round() {
         return Err(format!("{} is not done in {}.", op.kind.name(), c.setups[s].name));
     }
     if let Some(n) = number && n != op.tool {
         op.tool = n;
         if let Some(t) = c.tool(n) {
-            op.suit(t, c.stuff);
+            op.suit_in(t, c.stuff, c.setups[s].round);
         }
     }
     let t = c.tool(op.tool).ok_or_else(|| format!("{}: its tool is not in the table.", op.name))?;
     if !op.kind.tools().contains(&t.kind) {
         return Err(format!("{} is not done with a {}, but with: {}.", op.kind.name(), t.name, op.kind.tools().iter().map(|t| t.name()).collect::<Vec<_>>().join(", ")));
     }
-    let mut op: Op = with(&op, o, &OWN, &["depth", "rpm", "feed", "plunge", "suppressed"])?;
+    let mut op: Op = with(&op, o, &OWN, &["depth", "rpm", "feed", "plunge", "suppressed", "again", "copies", "lean"])?;
     let list = |k: &str| -> Result<Option<&Vec<Value>>, String> { if a[k].is_null() { Ok(None) } else { a[k].as_array().map(Some).ok_or_else(|| format!("{k} is a list.")) } };
     if let Some(l) = list("faces")? {
         op.faces = l.iter().map(|f| Ok(cad.out.faces[crate::mcp::pick_face(cad, f)?].face_ref())).collect::<Result<_, String>>()?;
@@ -201,6 +222,13 @@ fn operation(cad: &Cad, c: &mut Cam, s: usize, a: &Value) -> Result<(), String> 
     }
     if let Some(l) = list("sketches")? {
         op.sketches = l.iter().map(|n| cad.doc.features.iter().find(|f| n.as_str().is_some_and(|n| f.name.eq_ignore_ascii_case(n)) && is_sketch(cad, f.id)).map(|f| f.id).ok_or_else(|| format!("There is no sketch {n}."))).collect::<Result<_, String>>()?;
+    }
+    for (k, to) in [("contain", &mut op.contain), ("avoid", &mut op.avoid)] {
+        match &a[k] {
+            Value::Null if o.contains_key(k) => *to = None,
+            Value::Null => {}
+            n => *to = Some(cad.doc.features.iter().find(|f| n.as_str().is_some_and(|n| f.name.eq_ignore_ascii_case(n)) && is_sketch(cad, f.id)).map(|f| f.id).ok_or_else(|| format!("There is no sketch {n}."))?),
+        }
     }
     match old {
         Some(i) => c.setups[s].ops[i] = op,
@@ -248,10 +276,18 @@ pub fn cam_tool(cad: &mut Cad, kernel: &Kernel, a: &Value) -> Answer {
     for (i, o) in a["operations"].as_array().into_iter().flatten().enumerate() {
         operation(cad, &mut c, s, o).map_err(|e| format!("Operation {}: {e}", i + 1))?;
     }
+    if a["sort"] == true {
+        c.sort_ops(s);
+    }
     let none = c.setups[s].ops.iter().all(|o| o.suppressed);
     cad.cam.edit = None;
     change(cad, |x| *x = c);
     cad.cam.open = s;
+    for n in a["save_to_library"].as_array().into_iter().flatten() {
+        let c = cam_or_new(cad);
+        let t = n.as_u64().and_then(|n| c.tool(n as u32)).ok_or_else(|| format!("There is no tool {n} to keep."))?.clone();
+        cad.cam.shelf.put(&t, c.stuff);
+    }
     if a["generate"] == false || none {
         return Ok(listed(cad));
     }
@@ -303,7 +339,9 @@ pub fn results(cad: &mut Cad, wait: f64) -> Answer {
     v["left_over_the_part_mm"] = short(most).into();
     v["cut_into_the_part_mm"] = short(deep).into();
     v["may_be_written"] = (fresh(cad, &d) && !d.bad()).into();
-    if d.job.holds.is_empty() {
+    if d.job.roll.is_some() {
+        v["fixtures"] = "The tools are not checked against the chuck of the rotary axis: leave enough of the bar there.".into();
+    } else if d.job.holds.is_empty() {
         v["fixtures"] = "None is given: it is not known if a tool meets the vise or a clamp. Ask how the stock is held, and add it.".into();
     }
     v["notes"] = d.paths.iter().filter(|p| !p.notes.is_empty()).map(|p| json!({ "operation": p.name, "notes": p.notes })).collect();

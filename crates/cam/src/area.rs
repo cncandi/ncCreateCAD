@@ -224,6 +224,9 @@ impl Rim {
 
     /// The nearest point of the rim, if it is no further than `most`.
     pub fn nearest(&self, p: DVec2, most: f64) -> Option<(f64, DVec2)> {
+        if self.edges.is_empty() {
+            return None;
+        }
         let mut best: Option<(f64, DVec2)> = None;
         let c = ((p - self.lo) / self.cell).floor();
         let rings = (most / self.cell).ceil() as i64 + 1;

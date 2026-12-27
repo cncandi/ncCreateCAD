@@ -27,6 +27,8 @@ pub enum How {
     Arc { center: DVec2, cw: bool },
     /// So far along for each turn of the spindle (lathe threads).
     Thread(f64),
+    /// A line, while the tool turns evenly: at its end it goes up this way.
+    Lean(DVec3),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +59,9 @@ pub struct Hole {
 pub enum Step {
     Go(Move),
     Hole(Hole),
+    /// From the next move on the control corrects the wear of the tool, with
+    /// the tool on the left (true) or right of its way; None: no longer.
+    Wear(Option<bool>),
 }
 
 #[derive(Clone, Debug)]
@@ -75,6 +80,11 @@ pub struct Path {
 }
 
 impl Path {
+    /// Does the tool lean on the way?
+    pub fn leans(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s, Step::Go(Move { how: How::Lean(_), .. })))
+    }
+
     /// All as plain moves, holes too, from where the tool is.
     pub fn moves(&self, mut at: DVec3) -> Vec<(DVec3, Move)> {
         let mut out = vec![];
@@ -88,6 +98,7 @@ impl Path {
                     out.push((at, m));
                     at = m.to;
                 },
+                Step::Wear(_) => {}
             }
         }
         out

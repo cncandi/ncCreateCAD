@@ -21,7 +21,7 @@ Do not guess these; a wrong guess breaks tools:
 ## Order
 
 1. Setup: the way that is `up` looks to the spindle. Pick the side with the most to cut.
-2. Operations from rough to fine: `Face Mill`, `Area Clearance` with `"pattern": "Adaptive"`, `Pocket` for flat floors, `Parallel` / `Constant Stepover` / `Z Level` for shapes, `Drill`, `Chamfer`, and last the `Contour` that cuts it out, with `tabs` if nothing else holds it. `"plan": true` proposes these; read what it made and change it.
+2. Operations in the usual order: `Face Mill`; `Area Clearance` with `"pattern": "Adaptive"` and the thickest tool that gets in, then once more with a thinner one; `Pocket` or `Flat Area` for flat floors, `Contour` for walls; `Constant Stepover`, `Parallel` or `Z Level` for shapes, `Pencil Mill` for their inside corners; holes: a center drill, `Drill`, `Helical Bore` for wide ones, reamer, `Thread Mill` or tap; `Chamfer`, letters; and last the `Contour` that cuts it out, with `tabs` if nothing else holds it. `"plan": true` proposes these; read what it made and change it. `"sort": true` puts those there are in this order.
 3. Read the answer. `failed` and every problem with `must_be_mended` have to be gone. `cut_into_the_part_mm` should be near 0 (up to about 0.05 for shapes that are not flat), and `left_over_the_part_mm` shows what no operation reached: often inside corners that are tighter than the tool, or the underside.
 4. `cam_program` with `save`. A machine that does not change tools gets one file for each change, numbered in the order they are run; the zero must be found again in Z after each.
 5. For the person at the machine: `cam_program` with `"report": "job.pdf"` writes a job report of all setups, each on its own sheet: pictures of the part in its stock with the zero and the fixtures, where X0, Y0 and Z0 are, and for each program its tools, speeds, lowest Z and time.
@@ -57,6 +57,24 @@ The corners of the pocket are square here, and the tool is round: some stands in
 
 To change something, name it: `{"operations": [{"name": "Pocket1", "step_down": 1.5}]}`. `{"name": "Pocket1", "delete": true}` takes it out.
 
+## Rest machining
+
+Operations of a setup, and setups that go on from another, know what was cut before. `Face Mill`, `Area Clearance`, `Pocket`, `Flat Area`, `Contour`, `Helical Bore` and the rough ones of a lathe take only what is left, down to a thin skin on a wall. So a second, thinner tool is the same operation once more: it goes into the corners the first one missed. One that finds nothing is left out, and the answer says so: move or delete it, or give `"again": true` to cut all of it once more (a last light pass, a tool that was bent away).
+
+Finishing operations for shapes go over all of their faces. Give them `rest`, the diameter of the ball before, to send a thinner ball only into the corners.
+
+- `cuts` and `cut_step`: a `Contour` that comes to the wall in side passes. `spring`: the last pass again, at the same place.
+- `wear`: the control corrects the wear of the tool (G41, G42). The offset holds only the wear: 0 for a new tool. Not on GRBL.
+- `contain`, `avoid`: names of closed sketches the tool stays in, or out of.
+- `copies`: the same toolpath at more places, `{"Linear": {"count": [3, 1], "step": [40, 0]}}` `{"Circular": {"count": 6, "center": [0, 0], "angle": 360}}` or `{"Mirror": {"y": false, "at": 0, "alone": false}}`, in the setup's X and Y. The mirrored one is planned anew, so that it still climbs.
+- `corner_feed`: percent of the feed in inside corners, where the tool bites wider: 60 to 80 for thin tools and hard metal.
+
+## Slots and narrow ways
+
+- `Slot Mill`: the floor of a slot, or lines (`edges`, `sketches`) with `width` (0: as wide as the tool). With `"pattern": "Adaptive"` a thinner tool goes in loops: `step_over` 0.05 to 0.15, and `step_down` up to what it cuts high. `back_feed` is how fast it comes back in each loop.
+- `Peel Mill`: the same between two walls: the `edges` of both, or of one and a `width`. The best way through a deep opening in hard metal.
+- `"finish": true` goes once around the walls at the end.
+
 ## Fixtures
 
 `fixtures` holds the stock of the setup. The toolpaths go around them or over them, and the check tries the tool, its shank and its holder against them.
@@ -76,6 +94,27 @@ To change something, name it: `{"operations": [{"name": "Pocket1", "step_down": 
 ## More than one side
 
 Each side is its own setup with its own program: another `setup` with `"opposite": "Mill Setup 1"`, or any side by `up`, or by a `face` that looks up (`"flip": true`: that lies on the table). `x_along` turns it so that an edge goes along X, `turned` and `tilt` do the rest by degrees. With `"stock": "before"` it begins with what the setups before it left; `opposite` does that by itself. Hollows beneath are taken as full there. The fixtures of the first side do not hold the second: give new ones. On a machine with a table that turns, set `"rotary": "Ac"` or `"Bc"`; the program then turns the part from the first setup to this one.
+
+## Rotary axis (4 axis)
+
+`"setup": {"type": "rotary", "face": [x, y, z]}` with a point on a round face (or `"up": "x"`, the way the axis goes), and `"machine": {"rotary": "A"}` (`"B"` when it lies along Y). The part is cut from a round bar, all round, turning while it is cut; the tool always points at the axis. X0 is the free end, Z0 the axis; `"stock": {"bar": [1, 10, 2]}` leaves 10 mm at the held end. Fixtures are not given there: say to the user that nothing checks the chuck.
+
+- Floors of `Pocket`, `Slot Mill` and `Contour` are round faces about the axis; holes point at the axis; sketches on a plane along the axis are wrapped around the part, as long as they are drawn.
+- Any other shape: `Area Clearance`, then `Parallel` with a ball and `"angle": 90` (around) or 0 (along the axis).
+- Feeds are written as time (G93), for the speed at the tool depends on how far out it cuts.
+
+A part that is only to be turned to another side, and stands still while it is cut, is several mill setups on a machine with `rotary`.
+
+## Leaning tools (5 axis)
+
+Only for a machine with a table that tilts and turns: `"machine": {"rotary": "Ac"}` or `"Bc"`. Ask if its control follows the table (`"tcp": true`: G43.4, G234, TRAORI). If not, `pivot` is needed: where the two axes meet, measured from the zero with the part clamped. `reversed` if they count the other way. A wrong one of these cuts a wrong part: have the user check it with a tool in the air.
+
+- `lean`: the most degrees a ball end mill leans along the shape in `Parallel`, `Z Level`, `Constant Stepover`, `Radial`, `Spiral`, `Pencil Mill` and `Curve Project`; `lean_off` keeps it off its own tip, which does not turn. So a short tool gets to steep walls: it leans away where its shank or holder would meet the part.
+- `Swarf Mill`: walls that lean the same way all along, with the side of the tool in one pass. Give their `faces`; they begin and end level. Clear them first.
+
+## Tool library
+
+The user's tools for every part: `"tool": {"library": "6 mm Flat End Mill"}`. A wrong name answers with all there are. `"save_to_library": [3]` keeps tool 3 with its speeds; only when the user wants that.
 
 ## Lathe
 

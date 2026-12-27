@@ -138,11 +138,15 @@ pub fn cut(w: &mut Work) -> Result<(), String> {
     match w.op.kind {
         OpKind::TurnFace => {
             let z = w.part.hi.z + w.op.leave_floor;
+            // (The stock is only known to its cells there.)
+            if w.begun.is_some_and(|l| w.top - z < l.cell() * 1.5) {
+                return Err(crate::GONE.into());
+            }
             if w.top - z < 1e-4 {
                 return Err("The bar is no longer than the part there: give the stock more in front.".into());
             }
             begin(w);
-            for (_, z) in steps(w.block.hi.z, z, w.op.step_down) {
+            for (_, z) in steps(w.top, z, w.op.step_down) {
                 w.pen.rapid(p(out, z));
                 w.pen.line(p(-nose, z), For::Cut);
                 w.pen.line(p(-nose, z + 0.5), For::Lead);
@@ -158,15 +162,35 @@ pub fn cut(w: &mut Work) -> Result<(), String> {
             begin(w);
             if w.op.kind == OpKind::TurnRough {
                 let least = way.iter().map(|q| q.y).fold(f64::MAX, f64::min).max(nose) - nose;
+                let (mut passes, mut any) = (0, w.begun.is_none());
                 for (_, x) in steps(r, least, w.op.step_down) {
                     let z = until(&way, x + nose, false) - nose;
-                    if z > w.block.hi.z - 0.05 {
+                    if z > w.top - 0.05 {
                         continue;
                     }
-                    w.pen.rapid(p(x, front));
+                    // From where the bar is still thicker than that.
+                    let from = match w.begun {
+                        Some(l) => match l.thicker(x + 0.02, z) { Some(t) => (t + 1.0).min(front), None => continue },
+                        None => front,
+                    };
+                    passes += 1;
+                    if from < front - 0.5 {
+                        w.pen.rapid(p(x + 0.5, front));
+                        w.pen.rapid(p(x + 0.5, from));
+                        w.pen.line(p(x, from), For::Lead);
+                    } else {
+                        w.pen.rapid(p(x, front));
+                    }
                     w.pen.line(p(x, z), For::Cut);
                     w.pen.line(p(x + 0.3, z + 0.3), For::Lead);
                     w.pen.rapid(p(x + 0.3, front));
+                }
+                if let (Some(l), 0) = (w.begun, passes) {
+                    // Is anything over the shape itself?
+                    any = l.over_line(&outer, w.op.leave + 0.05) > 0.03;
+                }
+                if passes == 0 && !any {
+                    return Err(crate::GONE.into());
                 }
                 w.note("It leaves steps on slopes: Turn Finish takes them off.");
             }
@@ -254,16 +278,21 @@ pub fn cut(w: &mut Work) -> Result<(), String> {
             w.pen.rapid(p(clear, front));
             let widest = way.iter().map(|q| q.y).fold(0.0, f64::max).min(inner[0].y - w.op.leave - nose) + nose;
             if w.op.kind == OpKind::BoreRough {
+                let mut passes = 0;
                 for (_, x) in steps(-start, -widest, w.op.step_down) {
                     let x = -x;
                     let z = until(&way, x - nose, true) - nose;
-                    if z > w.block.hi.z - 0.05 {
+                    if z > w.top - 0.05 || w.begun.is_some_and(|l| !l.closer(x - 0.02, z)) {
                         continue;
                     }
+                    passes += 1;
                     w.pen.rapid(p(x, front));
                     w.pen.line(p(x, z), For::Cut);
                     w.pen.line(p((x - 0.3).max(0.0), z + 0.1), For::Lead);
                     w.pen.rapid(p((x - 0.3).max(0.0), front));
+                }
+                if passes == 0 && w.begun.is_some() {
+                    return Err(crate::GONE.into());
                 }
             }
             let tip: Vec<DVec3> = way.iter().map(|q| p(q.y + nose, q.x - nose)).collect();

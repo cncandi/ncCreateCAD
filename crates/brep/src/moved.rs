@@ -2010,10 +2010,31 @@ pub fn leant(b: &Body, to: &[To]) -> Res<Made> {
     // are, which takes long in a body of splines.)
     let some: Vec<(DVec3, DVec3, f64, f64)> = steps.iter().step_by(steps.len() / 600 + 1).copied().collect();
     let (want_some, swept_some) = some.iter().fold((0.0, 0.0), |(w, s), (_, _, d, a)| (w + d * a, s + d.abs() * a));
-    let comes: f64 = crate::many::spread(&some, |(m, n, d, a)| {
+    let real: Vec<f64> = crate::many::spread(&some, |(m, n, d, a)| {
         let inside = (0..K).filter(|j| b.at(*m + *n * (*d * (*j as f64 + 0.5) / K as f64)) != crate::topo::Side::Out).count() as f64 / K as f64;
         d * a * if *d < 0.0 { inside } else { 1.0 - inside }
-    }).into_iter().sum();
+    });
+    let comes: f64 = real.iter().sum();
+    // How much of the way out was full already. (Where the way in was empty the
+    // faces lean through the wall behind them: that is not made up for.)
+    let scale = if swept_some > 0.0 { swept / swept_some } else { 1.0 };
+    let already: f64 = some.iter().zip(&real).filter(|(s, _)| s.2 > 0.0).map(|(s, r)| (s.2 * s.3 - r).abs() * scale).sum();
+    // And the wedges along the edges where a face beside leans: they come or
+    // go besides what is over the faces themselves.
+    let uses = b.uses();
+    let wedges: f64 = uses.values().filter_map(|u| {
+        let [x, y] = u[..] else { return None };
+        let (i, j) = if same(x.0) { (y.0, x.0) } else { (x.0, y.0) };
+        if same(i) || !same(j) {
+            return None;
+        }
+        let f = &b.faces[i];
+        let e = &f.loops[if i == x.0 { x.1 } else { y.1 }][if i == x.0 { x.2 } else { y.2 }].e;
+        let p = e.mid();
+        let (n, m) = (f.normal(p), b.faces[j].normal(p));
+        let slant = (n.dot(m) / n.cross(m).length().max(1e-9)).abs().min(5.0);
+        Some(0.5 * new[i].sd(p).powi(2) * e.length() * slant)
+    }).sum::<f64>().min(swept);
     // Nor where they go much farther than they are large (a small face about
     // a plane far away): what they come through on the way is not known then.
     let large = b.faces.iter().enumerate().filter(|x| !same(x.0)).map(|(_, f)| f.tight_bbox().size()).fold(0.0, f64::max);
@@ -2071,7 +2092,10 @@ pub fn leant(b: &Body, to: &[To]) -> Res<Made> {
         // not more again than they sweep that way.
         let out: f64 = steps.iter().filter(|s| s.2 > 0.0).map(|s| s.2 * s.3).sum();
         let extra = at.body.volume() - b.volume() - want;
-        if extra > out * 1.5 + swept * 0.1 || extra < -(swept - out) * 1.5 - swept * 0.1 {
+        // (What was there already does not come: a face may grow over a boss
+        // beside it.)
+        let (there, gone) = (already + wedges, wedges);
+        if extra > out * 1.5 + swept * 0.1 + gone * 1.3 || extra < -(swept - out) * 1.5 - swept * 0.1 - there * 1.3 {
             return Err("the faces sweep over each other".into());
         }
         // And the body is bounded anew only between a face and where it goes

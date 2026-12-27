@@ -28,6 +28,9 @@ pub fn side(cad: &Cad, s: &Setup) -> &'static str {
     if s.kind == SetupKind::Lathe {
         return "Turning";
     }
+    if s.round {
+        return "All round";
+    }
     let z = axes_now(cad, s).z_axis;
     [("Right", DVec3::X), ("Left", -DVec3::X), ("Top", DVec3::Y), ("Bottom", -DVec3::Y), ("Front", DVec3::Z), ("Back", -DVec3::Z)].into_iter().find(|(_, d)| z.dot(*d) > 0.99999).map_or("Slanted side", |x| x.0)
 }
@@ -156,14 +159,17 @@ struct Scene {
     edges: Vec<Vec<DVec3>>,
     holds: Vec<Solid>,
     block: Block,
+    /// A bar that lies along X: its radius, and how far its axis is below zero.
+    bar: Option<(f64, f64)>,
     /// The stock where it is no whole block any more, before and after.
     begun: Option<Vec<[DVec3; 3]>>,
     after: Option<Vec<[DVec3; 3]>>,
 }
 
-fn skin(l: &Left) -> Vec<[DVec3; 3]> {
+fn skin(l: &Left, roll: &Option<mendy_cam::round::Roll>) -> Vec<[DVec3; 3]> {
     let s = l.skin(None);
-    s.tris.iter().map(|t| t.map(|i| s.points[i as usize])).collect()
+    let p: Vec<DVec3> = s.points.iter().map(|p| roll.map_or(*p, |r| r.back(*p) - DVec3::Z * r.zero)).collect();
+    s.tris.iter().map(|t| t.map(|i| p[i as usize])).collect()
 }
 
 fn round(b: &Block) -> Option<Vec<DVec2>> {
@@ -196,17 +202,33 @@ fn frame_lines(s: &Solid) -> Vec<[DVec3; 2]> {
 impl Scene {
     fn new(cad: &Cad, f: &Frame, block: Block, holds: Vec<Solid>, d: Option<&Done>) -> Scene {
         let m = &cad.out.mesh;
-        let at = |i: u32| { let [x, y, z] = m.positions[i as usize]; f.to(DVec3::new(x as f64, y as f64, z as f64)) };
+        // (One in a rotary axis is drawn as it lies there.)
+        let to = |p: DVec3| f.square(p) - DVec3::Z * f.roll.map_or(0.0, |r| r.zero);
+        let at = |i: u32| { let [x, y, z] = m.positions[i as usize]; to(DVec3::new(x as f64, y as f64, z as f64)) };
         let seen = |i: usize| cad.out.faces.get(i).is_none_or(|x| !cad.body_hidden(x.solid));
         let model = m.indices.chunks_exact(3).zip(&m.tri_face).filter(|(_, i)| seen(**i)).map(|(t, _)| [at(t[0]), at(t[1]), at(t[2])]).collect();
-        let edges = cad.out.edges.iter().filter(|e| !cad.body_hidden(e.solid)).map(|e| e.points.iter().map(|p| f.to(*p)).collect()).collect();
-        let begun = d.filter(|d| d.job.before.is_some()).map(|d| skin(&Left::new(&d.job, 60_000)));
-        let after = d.map(|d| skin(&d.trial.left));
-        Scene { model, edges, holds, block, begun, after }
+        let edges = cad.out.edges.iter().filter(|e| !cad.body_hidden(e.solid)).map(|e| e.points.iter().map(|p| to(*p)).collect()).collect();
+        let begun = d.filter(|d| d.job.before.is_some()).map(|d| skin(&Left::new(&d.job, 60_000), &f.roll));
+        let after = d.map(|d| skin(&d.trial.left, &f.roll));
+        Scene { model, edges, holds, block, bar: f.roll.map(|r| (block.hi.z + r.zero, r.zero)), begun, after }
+    }
+
+    /// The outlines of the stock, and its skin.
+    fn own(&self) -> (Vec<[DVec3; 2]>, Vec<[DVec3; 3]>) {
+        let Some((r, zero)) = self.bar else {
+            let s = solid(&self.block);
+            return (frame_lines(&s), s.skin());
+        };
+        let (x0, x1) = (self.block.lo.x, self.block.hi.x);
+        let at = |i: usize, x: f64| { let a = i as f64 / 48.0 * std::f64::consts::TAU; DVec3::new(x, r * a.sin(), r * a.cos() - zero) };
+        let mid = |x: f64| DVec3::new(x, 0.0, -zero);
+        let l = (0..48).flat_map(|i| [[at(i, x0), at(i + 1, x0)], [at(i, x1), at(i + 1, x1)]]).chain([[at(0, x0), at(0, x1)], [at(24, x0), at(24, x1)]]).collect();
+        let t = (0..48).flat_map(|i| [[at(i, x0), at(i, x1), at(i + 1, x1)], [at(i, x0), at(i + 1, x1), at(i + 1, x0)], [mid(x1), at(i + 1, x1), at(i, x1)], [mid(x0), at(i, x0), at(i + 1, x0)]]).collect();
+        (l, t)
     }
 
     fn all(&self) -> Vec<DVec3> {
-        let mut l: Vec<DVec3> = frame_lines(&solid(&self.block)).concat();
+        let mut l: Vec<DVec3> = self.own().0.concat();
         l.extend(self.holds.iter().flat_map(|h| frame_lines(h).concat()));
         l.push(DVec3::ZERO);
         l
@@ -230,10 +252,10 @@ impl Scene {
         if !after {
             // The stock is seen through.
             let brown = [0.72, 0.50, 0.22];
-            let own = solid(&self.block);
-            let l = self.begun.clone().unwrap_or_else(|| own.skin());
+            let (own, skin) = self.own();
+            let l = self.begun.clone().unwrap_or(skin);
             l.iter().for_each(|t| s.tri(t, [0.93, 0.76, 0.46], 0.20));
-            frame_lines(&own).iter().for_each(|l| s.line(l[0], l[1], brown, 1.4, if self.begun.is_some() { 5.0 } else { 0.0 }));
+            own.iter().for_each(|l| s.line(l[0], l[1], brown, 1.4, if self.begun.is_some() { 5.0 } else { 0.0 }));
         }
         s
     }
@@ -380,13 +402,22 @@ fn feed(c: &Cam, f: f64) -> String {
 }
 
 /// Where the zero is, in words: axis, on what, and how far from its sides.
-fn zero(c: &Cam, s: &Setup, b: &Block) -> Vec<[String; 2]> {
+fn zero(c: &Cam, s: &Setup, f: &Frame, b: &Block) -> Vec<[String; 2]> {
+    let s_zero = f.roll.map_or(0.0, |r| r.zero);
     let on = if s.origin.stock { "stock" } else { "part" };
     let place = |n: i8, w: [&str; 3]| format!("{} of the {on}", w[(n + 1) as usize]);
     let mut l = vec![["Work offset".into(), format!("G{}", 53 + s.offset.clamp(1, 6))]];
     if s.kind == SetupKind::Lathe {
         l.push(["X0".into(), "On the axis of the bar".into()]);
         l.push(["Z0".into(), format!("{} of the part, {} behind the front of the bar", if s.origin.z < 0 { "Back" } else { "Front" }, len(b.hi.z))]);
+        return l;
+    }
+    if s.round {
+        let r = b.hi.z + s_zero;
+        l.push(["X0".into(), format!("{}, {} from the free end of the bar", place(s.origin.x, ["Held end", "Middle", "Free end"]), len(b.hi.x))]);
+        l.push(["Y0".into(), "On the axis it turns about".into()]);
+        l.push(["Z0".into(), if s_zero.abs() < 1e-9 { format!("On the axis, {} below the top of the bar", len(r)) } else { format!("{} below the top of the bar, {} over the axis", len(b.hi.z), len(s_zero)) }]);
+        l.push([format!("{}0", c.machine.rotary.letter()), "As the part lies in the picture".into()]);
         return l;
     }
     l.push(["X0".into(), if s.origin.stock && s.origin.x < 0 { "Left side of the stock".into() } else { format!("{}, {} from the left side of the stock", place(s.origin.x, ["Left side", "Middle", "Right side"]), len(-b.lo.x)) }]);
@@ -403,7 +434,7 @@ fn setup(cad: &Cad, c: &Cam, i: usize, out: &mut Vec<(Page, Vec<Image>)>) {
     let holds = standing(c, i, &(f, b), || frame_of(cad, c, 0));
     let d = cad.cam.done.iter().find(|d| d.setup == i).filter(|d| fresh(cad, d)).map(|d| &**d);
     let lathe = s.kind == SetupKind::Lathe;
-    let what = format!("Setup {} of {}: {}", i + 1, c.setups.len(), if lathe { "Turning".into() } else { format!("{} up", side(cad, s)) });
+    let what = format!("Setup {} of {}: {}", i + 1, c.setups.len(), if lathe { "Turning".into() } else if s.round { "in the rotary axis".into() } else { format!("{} up", side(cad, s)) });
     let mut p = Sheet { pages: vec![(Page { size: SIZE, prims: vec![] }, vec![])], y: EDGE, title: format!("{}, {what}", cad.doc.name) };
 
     // What it is.
@@ -513,9 +544,9 @@ fn setup(cad: &Cad, c: &Cam, i: usize, out: &mut Vec<(Page, Vec<Image>)>) {
     // Zero, stock, machine; and what holds it.
     p.room(50.0);
     let (y, half) = (p.y, WIDE / 2.0 - 2.0);
-    let mut rows = zero(c, s, &b);
+    let mut rows = zero(c, s, &f, &b);
     let size = b.hi - b.lo;
-    let block = match b.bar { Some((_, r)) => format!("Bar, diameter {}, {} long", len(r * 2.0), len(size.z)), None => format!("{} x {} x {} (X, Y, Z)", len(size.x), len(size.y), len(size.z)) };
+    let block = match b.bar { _ if f.roll.is_some() => format!("Bar, diameter {}, {} long", len((b.hi.z + f.roll.unwrap().zero) * 2.0), len(size.x)), Some((_, r)) => format!("Bar, diameter {}, {} long", len(r * 2.0), len(size.z)), None => format!("{} x {} x {} (X, Y, Z)", len(size.x), len(size.y), len(size.z)) };
     rows.push(["Size".into(), block]);
     rows.push(["It begins with".into(), if d.is_some_and(|d| d.job.before.is_some()) || super::goes_on(c, i) { format!("What {} leaves", c.setups[i - 1].name) } else { "Whole stock".into() }]);
     rows.push(["Material".into(), c.stuff.name().into()]);
@@ -549,7 +580,7 @@ fn setup(cad: &Cad, c: &Cam, i: usize, out: &mut Vec<(Page, Vec<Image>)>) {
         }]);
     }
     if l.is_empty() {
-        l.push(["None given".into(), "Nothing was checked against a vise or clamps. Look yourself where the tool goes.".into()]);
+        l.push(if s.round { ["Rotary axis".into(), format!("At its end, X {}. The tools were not checked against the chuck: keep the first cut clear of it.", coord(c, b.lo.x))] } else { ["None given".into(), "Nothing was checked against a vise or clamps. Look yourself where the tool goes.".into()] });
     }
     let e = column(&mut p, EDGE + half + 4.0, "Held by", &l);
     // What to look at first, beneath it.

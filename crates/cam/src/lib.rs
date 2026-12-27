@@ -10,19 +10,25 @@ mod adaptive;
 pub mod area;
 pub mod check;
 mod clear;
+mod ease;
 mod flat;
 mod form;
 pub mod hold;
 mod lathe;
 pub mod path;
 pub mod post;
+mod rest;
+pub mod round;
 pub mod shape;
+mod slot;
+pub mod tilt;
 
 pub use adaptive::widest;
 use area::Area;
 use glam::{DMat3, DVec2, DVec3};
 use mendy_document::cam::{Cam, Op, OpKind, Origin, Setup, SetupKind, Stock, Tool};
 use path::{Path, Pen};
+use round::Roll;
 use shape::{Cutter, Shape};
 
 /// How far it is, 0 to 1; true to stop.
@@ -44,19 +50,26 @@ pub fn many<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
 pub struct Frame {
     pub axes: DMat3,
     pub at: DVec3,
+    /// It turns about X, and is laid out flat. `at` is on that axis.
+    pub roll: Option<Roll>,
 }
 
 impl Frame {
     pub fn to(&self, p: DVec3) -> DVec3 {
+        let p = self.square(p);
+        self.roll.map_or(p, |r| r.to(p))
+    }
+    /// The same not laid out.
+    pub fn square(&self, p: DVec3) -> DVec3 {
         self.axes.transpose() * (p - self.at)
     }
     pub fn back(&self, p: DVec3) -> DVec3 {
-        self.axes * p + self.at
+        self.axes * self.roll.map_or(p, |r| r.back(p)) + self.at
     }
-    /// This one, given in the space of another: it takes places from there
-    /// to here.
-    pub fn seen_from(&self, other: &Frame) -> Frame {
-        Frame { axes: other.axes.transpose() * self.axes, at: other.to(self.at) }
+    /// Where a tool stands with its end at a place there: that place, and which
+    /// way the tool goes up, in the part's space.
+    pub fn stand(&self, p: DVec3, up: DVec3) -> (DVec3, DVec3) {
+        (self.back(p), self.axes * self.roll.map_or(up, |r| r.up(p.y)))
     }
 }
 
@@ -90,6 +103,9 @@ impl Block {
 /// axis of the round face it is about, and its way (lathes). `before`: the
 /// setup it goes on from.
 pub fn placed(s: &Setup, points: impl Iterator<Item = DVec3>, axis: Option<(DVec3, DVec3)>, before: Option<(Frame, Block)>) -> (Frame, Block) {
+    if s.round {
+        return about(s, points, axis);
+    }
     let axes = s.axes(axis.map(|a| a.1));
     let turn = axes.transpose();
     let mid = axis.map(|a| (turn * a.0).truncate());
@@ -115,8 +131,10 @@ pub fn placed(s: &Setup, points: impl Iterator<Item = DVec3>, axis: Option<(DVec
         }
         (Stock::Before, None) => { let Stock::Block(m) = Stock::default() else { unreachable!() }; block(m) }
         (Stock::Before, Some((f, b))) => {
-            // The same block, seen from here.
-            let p = (0..8).map(|i| turn * f.back(DVec3::new(if i & 1 == 0 { b.lo.x } else { b.hi.x }, if i & 2 == 0 { b.lo.y } else { b.hi.y }, if i & 4 == 0 { b.lo.z } else { b.hi.z })));
+            // The same block, seen from here; of a bar in a rotary axis what is
+            // about it.
+            let (l, h) = f.roll.map_or((b.lo, b.hi), |r| { let far = b.hi.z + r.zero; (DVec3::new(b.lo.x, -far, -far), DVec3::new(b.hi.x, far, far)) });
+            let p = (0..8).map(|i| turn * (f.axes * DVec3::new(if i & 1 == 0 { l.x } else { h.x }, if i & 2 == 0 { l.y } else { h.y }, if i & 4 == 0 { l.z } else { h.z }) + f.at));
             let (l, h) = p.fold((DVec3::MAX, DVec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
             let bar = b.bar.filter(|_| f.axes.z_axis.dot(axes.z_axis).abs() > 0.9999).map(|(c, r)| ((turn * f.back(c.extend(0.0))).truncate(), r));
             // (A bar that lies: no wider than it is.)
@@ -135,7 +153,33 @@ pub fn placed(s: &Setup, points: impl Iterator<Item = DVec3>, axis: Option<(DVec
     b.hi -= at;
     b.part = (b.part.0 - at, b.part.1 - at);
     b.bar = b.bar.map(|(c, r)| (c - at.truncate(), r));
-    (Frame { axes, at: axes * at }, b)
+    (Frame { axes, at: axes * at, roll: None }, b)
+}
+
+/// The same of a part that turns in a rotary axis, with a round bar for stock.
+fn about(s: &Setup, points: impl Iterator<Item = DVec3>, axis: Option<(DVec3, DVec3)>) -> (Frame, Block) {
+    let axes = s.axes(axis.map(|a| a.1));
+    let turn = axes.transpose();
+    let all: Vec<DVec3> = points.map(|p| turn * p).collect();
+    let (lo, hi) = all.iter().fold((DVec3::MAX, DVec3::MIN), |s, p| (s.0.min(*p), s.1.max(*p)));
+    let (lo, hi) = if all.is_empty() { (DVec3::ZERO, DVec3::ONE) } else { (lo, hi) };
+    let c = axis.map_or((lo + hi) / 2.0, |a| turn * a.0);
+    let far = all.iter().map(|p| (p.y - c.y).hypot(p.z - c.z)).fold(0.0, f64::max).max(0.01);
+    let m = match s.stock { Stock::Bar(m) => m, _ => [1.0, 2.0, 2.0] };
+    let r = far + m[0].max(0.0);
+    let Origin { x, z, stock, .. } = s.origin;
+    let (a, e) = if stock { (lo.x - m[1], hi.x + m[2]) } else { (lo.x, hi.x) };
+    let x0 = match x { -1 => a, 0 => (a + e) / 2.0, _ => e };
+    let zero = if z > 0 { if stock { r } else { far } } else { 0.0 };
+    let roll = Roll { r, zero };
+    let y = std::f64::consts::PI * r + round::OVER;
+    let b = Block {
+        lo: DVec3::new(lo.x - m[1] - x0, -y, -zero),
+        hi: DVec3::new(hi.x + m[2] - x0, y, r - zero),
+        bar: None,
+        part: (DVec3::new(lo.x - x0, -y, -zero), DVec3::new(hi.x - x0, y, far - zero)),
+    };
+    (Frame { axes, at: axes * DVec3::new(x0, c.y, c.z), roll: Some(roll) }, b)
 }
 
 /// A round hole that looks up.
@@ -161,6 +205,20 @@ pub struct Sight {
     pub spans: Vec<(f64, f64, f64)>,
     /// Something was selected.
     pub some: bool,
+    /// Where the middle of the tool has to stay, and what the tool stays out
+    /// of.
+    pub contain: Option<Area>,
+    pub avoid: Option<Area>,
+    /// The triangles of each face, for walls that lean.
+    pub walls: Vec<Vec<[DVec3; 3]>>,
+}
+
+/// What the setup before left, with its frame and this one's.
+#[derive(Clone)]
+pub struct Before {
+    pub left: check::Left,
+    pub was: Frame,
+    pub now: Frame,
 }
 
 /// All that is needed for one setup.
@@ -173,11 +231,18 @@ pub struct Job {
     pub sights: Vec<Sight>,
     /// What stands about it.
     pub holds: Vec<hold::Solid>,
-    /// What the setup before left, and its frame as seen from this setup.
-    pub before: Option<(check::Left, Frame)>,
+    pub before: Option<Before>,
+    /// The part turns about X, and is laid out flat.
+    pub roll: Option<Roll>,
+    /// Its skin as points, once that is asked for.
+    pub cloud: std::sync::OnceLock<tilt::Cloud>,
 }
 
 impl Job {
+    pub fn cloud(&self) -> &tilt::Cloud {
+        self.cloud.get_or_init(|| tilt::Cloud::new(&self.part, self.roll.as_ref()))
+    }
+
     /// The height a tool goes about at, over everything.
     pub fn over(&self) -> f64 {
         let top = self.holds.iter().map(|h| h.hi).fold(self.block.hi.z.max(self.part.hi.z), f64::max);
@@ -200,8 +265,15 @@ pub(crate) struct Work<'a> {
     pub holds: &'a [hold::Solid],
     pub stem: hold::Stem,
     pub apart: f64,
-    /// The stock as it begins, where that is not a whole block.
+    /// The stock as the operations and setups before left it; None if that
+    /// is a whole block, or if all is to be cut again.
     pub begun: Option<&'a check::Left>,
+    pub cuts: &'a rest::Cuts,
+    /// What the operations before left on walls, at most.
+    pub skin: f64,
+    /// It goes on from another setup.
+    pub carried: bool,
+    pub roll: Option<Roll>,
     pub pen: Pen,
     pub notes: Vec<String>,
     pub tell: Tell<'a>,
@@ -219,7 +291,27 @@ impl Work<'_> {
     pub fn free(&self, a: Area, z: f64) -> Area {
         // (A little more than the ways are then led around it.)
         let out = self.stem.out(self.holds, z, self.apart + 0.05);
-        if out.empty() { a } else { a.minus(&out) }
+        self.kept(if out.empty() { a } else { a.minus(&out) })
+    }
+
+    /// An area within the sketches it was given for that.
+    pub fn kept(&self, a: Area) -> Area {
+        let a = match &self.sight.contain { Some(k) => a.and(k), None => a };
+        // (What turns is cut once round.)
+        let a = match &self.roll { Some(r) => a.and(&round::sheet(r, [self.block.lo.x - 1e3, self.block.hi.x + 1e3])), None => a };
+        match &self.sight.avoid { Some(k) => a.minus(&k.grow(self.r)), None => a }
+    }
+
+    /// Walls for the middle of the tool, and what it was told to stay out of.
+    pub fn barred(&self, a: Area) -> Area {
+        let a = match &self.sight.contain {
+            Some(k) => {
+                let far = 10.0 * self.r + 100.0;
+                a.union(&Area::rect(self.block.lo.truncate() - far, self.block.hi.truncate() + far).minus(k))
+            }
+            None => a,
+        };
+        match &self.sight.avoid { Some(k) => a.union(&k.grow(self.r - 5e-3)), None => a }
     }
 
     pub fn how(&self) -> clear::How {
@@ -245,23 +337,58 @@ pub fn n(x: f64) -> String {
 /// Why an operation for what a thicker tool left has none: no fault.
 pub const NOTHING: &str = "The thicker tool leaves nothing for this one: it is left out.";
 
-/// The same after an earlier setup.
-pub const GONE: &str = "The setup before leaves nothing for this one: it is left out.";
+/// There was nothing in its way.
+pub(crate) const EMPTY: &str = "There is nothing to cut.";
+
+/// The same after what was cut before, in this setup or an earlier one.
+pub const GONE: &str = "What comes before leaves nothing for this one: it is left out.";
 
 /// The ways of all operations of a setup: each one, or why there is none.
 pub fn plan(job: &Job, tell: &(dyn Fn(usize, f64) -> bool + Sync)) -> Vec<(usize, Result<Path, String>)> {
     let s = &job.cam.setups[job.setup];
     let mut out = vec![];
-    // (Coarse: only to know where there is something.)
-    let begun = job.before.is_some().then(|| check::Left::new(job, 60_000));
-    let mut top = begun.as_ref().map_or(job.block.hi.z, |b| b.top().min(job.block.hi.z));
+    // The stock, less what each operation takes: the next one is only sent
+    // for what is left of it.
+    let mut left = check::Left::new(job, if cfg!(target_arch = "wasm32") { 60_000 } else { 160_000 });
+    let mut top = if job.before.is_some() { left.top().min(job.block.hi.z) } else { job.block.hi.z };
+    let first = top;
+    let (mut cuts, mut skin, mut any) = (rest::Cuts::default(), 0f64, job.before.is_some());
+    let last = s.ops.iter().rposition(|o| !o.suppressed);
+    // Laid out as wide as it is at the depth of an operation.
+    let mut wide: Vec<(f64, Job)> = vec![];
     for (i, op) in s.ops.iter().enumerate().filter(|o| !o.1.suppressed) {
-        let r = one(job, i, op, top, begun.as_ref(), &|f| tell(i, f));
+        let begun = (any && !op.again).then_some(&left);
+        let from = if op.again { first } else { top };
+        let r = match job.roll {
+            None => one(job, i, op, from, (begun, &cuts, skin), &|f| tell(i, f)),
+            Some(_) if !op.kind.round() => Err(format!("{} is not done on a part that turns in a rotary axis.", op.kind.name())),
+            Some(roll) => {
+                let k = round::floor_of(job, i) / roll.r;
+                let at = wide.iter().position(|w| (w.0 - k).abs() < 1e-9).unwrap_or_else(|| { wide.push((k, job.stretched(k))); wide.len() - 1 });
+                let left = begun.map(|l| l.stretched(k));
+                one(&wide[at].1, i, op, from, (left.as_ref(), &rest::Cuts::default(), 0.0), &|f| tell(i, f)).map(|mut p| {
+                    round::settle(job, op, &mut p.steps, k);
+                    p
+                })
+            }
+        };
         if let (OpKind::Face, Ok(p)) = (op.kind, &r) {
             // All of it, if the whole stock was faced.
             if job.sights[i].floors.is_empty() {
                 top = p.steps.iter().filter_map(|s| if let path::Step::Go(m) = s { Some(m.to.z) } else { None }).fold(top, f64::min);
             }
+        }
+        if let (Ok(p), true) = (&r, last != Some(i)) {
+            let b = check::bits(std::slice::from_ref(p));
+            check::advance(job, std::slice::from_ref(p), &b, &mut left, 0, b.len());
+            if s.kind == SetupKind::Mill {
+                if job.cam.tool(p.tool).is_some_and(|t| t.kind.mills()) && !op.kind.follows() {
+                    skin = skin.max(op.leave);
+                }
+                cuts.add(b.into_iter().filter(|b| b.why != path::For::Rapid).collect(), job.cam.tool(p.tool).map_or(Cutter::flat(0.5), Cutter::of));
+            }
+            top = top.min((left.top() * 1e4).round() / 1e4);
+            any = true;
         }
         let stop = matches!(&r, Err(e) if e == "Stopped.");
         out.push((i, r));
@@ -272,7 +399,27 @@ pub fn plan(job: &Job, tell: &(dyn Fn(usize, f64) -> bool + Sync)) -> Vec<(usize
     out
 }
 
-fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Option<&check::Left>, tell: Tell) -> Result<Path, String> {
+type Begun<'a> = (Option<&'a check::Left>, &'a rest::Cuts, f64);
+
+/// An operation, and what it does on the other side of a mirror.
+fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Begun, tell: Tell) -> Result<Path, String> {
+    let Some(mendy_document::cam::Copies::Mirror { y, at, alone }) = op.copies else { return single(job, i, op, top, begun, None, tell) };
+    let own = Op { copies: None, ..op.clone() };
+    // Mirrored, what climbs would no longer, and a thread would be left-handed:
+    // so it is made the other way round first.
+    let other = Op { climb: !op.climb, left_hand: op.left_hand != (op.kind == OpKind::ThreadMill), ..own.clone() };
+    let mut b = single(job, i, &other, top, begun, Some((y, at)), tell)?;
+    if alone {
+        return Ok(b);
+    }
+    let mut a = single(job, i, &own, top, begun, None, tell)?;
+    a.steps.append(&mut b.steps);
+    b.notes.retain(|n| !a.notes.contains(n));
+    a.notes.append(&mut b.notes);
+    Ok(a)
+}
+
+fn single(job: &Job, i: usize, op: &Op, top: f64, (begun, cuts, skin): Begun, mirror: Option<(bool, f64)>, tell: Tell) -> Result<Path, String> {
     let s = &job.cam.setups[job.setup];
     let tool = job.cam.tool(op.tool).ok_or_else(|| format!("There is no tool {}.", op.tool))?;
     if !op.kind.tools().contains(&tool.kind) {
@@ -309,6 +456,10 @@ fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Option<&check::Left>, tell
         stem: hold::Stem::of(tool),
         apart: s.apart.max(0.2),
         begun,
+        cuts,
+        skin,
+        carried: job.before.is_some(),
+        roll: job.roll,
         pen: Pen::new(over, feed.min(m.max_feed), plunge.min(m.max_feed), op.tolerance),
         notes: vec![],
         tell,
@@ -319,33 +470,65 @@ fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Option<&check::Left>, tell
     if feed > m.max_feed * 1.0001 {
         w.note(format!("The machine feeds at most {} mm/min: it is run at that.", n(m.max_feed)));
     }
-    match s.kind {
-        SetupKind::Lathe => lathe::cut(&mut w)?,
+    let done = match s.kind {
+        SetupKind::Lathe => lathe::cut(&mut w),
         SetupKind::Mill => match op.kind {
-            OpKind::Face => flat::face(&mut w)?,
-            OpKind::Pocket => flat::pocket(&mut w)?,
-            OpKind::Contour => flat::contour(&mut w)?,
-            OpKind::Drill => flat::drill(&mut w)?,
-            OpKind::Chamfer => flat::chamfer(&mut w)?,
-            OpKind::ThreadMill => flat::thread(&mut w)?,
-            OpKind::Engrave => flat::engrave(&mut w)?,
-            OpKind::VCarve => flat::carve(&mut w)?,
-            OpKind::Rough => form::rough(&mut w)?,
-            k if k.follows() => form::finish(&mut w)?,
-            k => return Err(format!("{} is for a lathe.", k.name())),
+            OpKind::Face => flat::face(&mut w),
+            OpKind::Pocket => flat::pocket(&mut w),
+            OpKind::Contour => flat::contour(&mut w),
+            OpKind::Drill => flat::drill(&mut w),
+            OpKind::Chamfer => flat::chamfer(&mut w),
+            OpKind::ThreadMill => flat::thread(&mut w),
+            OpKind::Engrave => flat::engrave(&mut w),
+            OpKind::VCarve => flat::carve(&mut w),
+            OpKind::HelixBore => flat::helix(&mut w),
+            OpKind::FlatArea => flat::pocket(&mut w),
+            OpKind::SlotMill | OpKind::PeelMill => slot::slot(&mut w),
+            OpKind::Swarf => tilt::swarf(&mut w),
+            OpKind::Pencil => form::pencil(&mut w),
+            OpKind::Project => form::project(&mut w),
+            OpKind::Rough => form::rough(&mut w),
+            k if k.follows() => form::finish(&mut w),
+            k => Err(format!("{} is for a lathe.", k.name())),
         },
+    };
+    if let Err(e) = done {
+        return Err(if e == EMPTY && begun.is_some() { GONE.into() } else { e });
     }
     if tell(1.0) {
         return Err("Stopped.".into());
     }
     if s.kind == SetupKind::Mill {
         w.pen.up();
+        let loops = matches!(op.kind, OpKind::SlotMill | OpKind::PeelMill | OpKind::Pocket | OpKind::Rough | OpKind::FlatArea | OpKind::Face) && op.pattern == mendy_document::cam::Pattern::Adaptive || op.kind == OpKind::PeelMill;
+        if op.corner_feed < 99.9 && op.corner_feed > 0.0 && !loops && matches!(op.kind, OpKind::Pocket | OpKind::Contour | OpKind::Rough | OpKind::FlatArea | OpKind::SlotMill | OpKind::Waterline) {
+            // Climbing, the material is on the right: a corner in it turns left.
+            let side = if matches!(op.pattern, mendy_document::cam::Pattern::Zigzag) && op.kind != OpKind::Contour { None } else { Some(op.climb) };
+            ease::corners(&mut w.pen.steps, w.r, op.corner_feed / 100.0, side);
+        }
+        if op.lean > 0.0 && op.kind.leans() && job.roll.is_none() {
+            tilt::lean(&mut w, job.cloud())?;
+        }
+        if let Some((y, at)) = mirror {
+            mirrored(&mut w.pen.steps, y, at);
+        }
+        if let Some(c) = &op.copies {
+            copied(&mut w.pen.steps, c, over)?;
+        }
+        let leans = w.pen.steps.iter().any(|s| matches!(s, path::Step::Go(path::Move { how: path::How::Lean(_), .. })));
+        if leans && !job.holds.is_empty() {
+            w.note("With a tool that leans nothing is led around what holds the stock: the check tells if it touches that.");
+        }
         let (gap, plunge) = (w.apart, w.pen.plunge);
-        let a = hold::around(&mut w.pen.steps, &job.holds, &w.stem, gap, over, plunge);
+        let a = if leans { Default::default() } else { hold::around(&mut w.pen.steps, &job.holds, &w.stem, gap, over, plunge) };
         if a.holes > 0 {
             w.note(format!("{} hole(s) lie under what holds the stock, and are left out.", a.holes));
         }
         if !a.names.is_empty() && a.holes == 0 {
+            if w.pen.steps.iter().any(|s| matches!(s, path::Step::Wear(_))) {
+                w.pen.steps.retain(|s| !matches!(s, path::Step::Wear(_)));
+                w.note("Without wear compensation, for it is lifted over what holds the stock.");
+            }
             w.note(format!("It is lifted over {}: what lies there is left standing.", a.names.join(", ")));
         }
         if !w.pen.steps.iter().any(|s| matches!(s, path::Step::Hole(_) | path::Step::Go(path::Move { why: path::For::Cut, .. }))) && !a.names.is_empty() {
@@ -353,7 +536,7 @@ fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Option<&check::Left>, tell
         }
     }
     if w.pen.steps.is_empty() {
-        return Err("There is nothing to cut.".into());
+        return Err(if begun.is_some() { GONE } else { EMPTY }.into());
     }
     // From over the first hole, so that it is over all things between them.
     if s.kind == SetupKind::Mill && let Some(path::Step::Hole(h)) = w.pen.steps.first() {
@@ -371,6 +554,58 @@ fn one(job: &Job, i: usize, op: &Op, top: f64, begun: Option<&check::Left>, tell
         steps: w.pen.steps,
         notes: w.notes,
     })
+}
+
+/// The other side of a line across X (or Y).
+fn mirrored(steps: &mut [path::Step], y: bool, at: f64) {
+    use path::{How, Step};
+    let to = |p: DVec2| if y { DVec2::new(p.x, 2.0 * at - p.y) } else { DVec2::new(2.0 * at - p.x, p.y) };
+    let off = to(DVec2::ZERO);
+    for s in steps {
+        match s {
+            Step::Go(m) => {
+                m.to = to(m.to.truncate()).extend(m.to.z);
+                match &mut m.how {
+                    How::Arc { center, cw } => (*center, *cw) = (to(*center), !*cw),
+                    How::Lean(a) => *a = (to(a.truncate()) - off).extend(a.z),
+                    _ => {}
+                }
+            }
+            Step::Hole(h) => h.at = to(h.at),
+            Step::Wear(Some(left)) => *left = !*left,
+            Step::Wear(None) => {}
+        }
+    }
+}
+
+/// The same steps at each of the places, one after the other.
+fn copied(steps: &mut Vec<path::Step>, c: &mendy_document::cam::Copies, over: f64) -> Result<(), String> {
+    use path::{For, How, Move, Step};
+    let places = c.places();
+    if places.len() * steps.len() > 4_000_000 {
+        return Err("So many copies are too much.".into());
+    }
+    let own = std::mem::take(steps);
+    for (turn, about, by) in places {
+        let (u, about, by) = (DVec2::from_angle(turn.to_radians()), DVec2::from(about), DVec2::from(by));
+        let to = |p: DVec2| about + u.rotate(p - about) + by;
+        let mut first = !steps.is_empty();
+        for s in &own {
+            let new = match *s {
+                Step::Go(m) => {
+                    let p = to(m.to.truncate());
+                    if std::mem::take(&mut first) && m.to.z < over - 1e-6 {
+                        steps.push(Step::Go(Move { to: p.extend(over), how: How::Line, why: For::Rapid, feed: 0.0 }));
+                    }
+                    Step::Go(Move { to: p.extend(m.to.z), how: match m.how { How::Arc { center, cw } => How::Arc { center: to(center), cw }, How::Lean(a) => How::Lean(u.rotate(a.truncate()).extend(a.z)), h => h }, ..m })
+                }
+                Step::Hole(h) => Step::Hole(path::Hole { at: to(h.at), ..h }),
+                s => s,
+            };
+            steps.push(new);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

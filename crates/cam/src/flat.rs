@@ -6,11 +6,11 @@
 
 use crate::area::{Area, Rim, onto, turn};
 use crate::clear::{self, begun, strips};
-use crate::path::{For, Hole};
+use crate::path::{For, Hole, Step};
 use crate::shape::Cutter;
 use crate::{Work, n};
 use glam::{DVec2, DVec3};
-use mendy_document::cam::{Entry, Pattern, Side, ToolKind};
+use mendy_document::cam::{Entry, OpKind, Pattern, Side, ToolKind};
 use std::f64::consts::TAU;
 
 /// From a height to the next, down to the bottom.
@@ -38,7 +38,7 @@ fn drawn(w: &Work) -> Vec<(Area, f64)> {
     by.into_iter().map(|(z, l)| (Area::of(&l), z)).filter(|a| !a.0.empty()).collect()
 }
 
-fn reach(w: &mut Work, bottom: f64) -> Result<(), String> {
+pub fn reach(w: &mut Work, bottom: f64) -> Result<(), String> {
     let deep = w.top.max(w.block.hi.z) - bottom;
     if w.top - bottom > w.tool.length + 1e-6 {
         return Err(format!("The tool stands out {} mm, but it has to go {} mm deep. Use a longer one.", n(w.tool.length), n(w.top - bottom)));
@@ -57,6 +57,9 @@ pub fn face(w: &mut Work) -> Result<(), String> {
     };
     let z = z + w.op.leave_floor - w.op.depth.unwrap_or(0.0);
     if w.top - z < 1e-4 {
+        if w.begun.is_some() {
+            return Err(crate::GONE.into());
+        }
         return Err("The stock is no higher than that already: there is nothing to take off. Give the stock more on top, or suppress this operation.".into());
     }
     reach(w, z)?;
@@ -66,10 +69,14 @@ pub fn face(w: &mut Work) -> Result<(), String> {
     // Past the edges, so that they are cut clean.
     let a = area.grow(w.r * 0.3).minus(&wall.grow(w.r + w.op.leave));
     let a = w.free(a, z);
-    let a = match w.begun { Some(b) => { let m = b.higher(z + 0.02); if m.empty() { return Err(crate::GONE.into()) } a.and(&m.grow(w.r)) } None => a };
     if a.empty() {
         return Err("The tool is too thick to get there.".into());
     }
+    let want = w.wanted(&a, &block, None, z);
+    if want.empty() {
+        return Err(crate::GONE.into());
+    }
+    let (a, block) = (want.area, want.stock);
     let (rim, solid) = (a.rim(), block.rim());
     let mut s = if h.pattern == Pattern::Zigzag || wall.empty() && h.pattern == Pattern::Offset {
         // Lines all the way across, begun outside.
@@ -94,7 +101,9 @@ pub fn face(w: &mut Work) -> Result<(), String> {
     Ok(())
 }
 
+/// What lies over floors: all of it in levels, or the last of it (Flat Area).
 pub fn pocket(w: &mut Work) -> Result<(), String> {
+    let last = w.op.kind == OpKind::FlatArea;
     // Floors of the part, and what was drawn, with its depth.
     let mut todo: Vec<(Area, f64, bool)> = w.sight.floors.iter().map(|(a, z)| (a.filled(), *z - w.op.depth.unwrap_or(0.0), true)).collect();
     for (a, z) in drawn(w) {
@@ -107,12 +116,12 @@ pub fn pocket(w: &mut Work) -> Result<(), String> {
         }
         // All that is flat and lies deeper than the top.
         for (z, size) in w.part.levels() {
-            if z < w.part.hi.z - 1e-3 && size > 0.5 {
+            if (last || z < w.part.hi.z - 1e-3) && size > 0.5 {
                 todo.push((floor(w, z), z, true));
             }
         }
         if todo.is_empty() {
-            return Err("The part has no flat floor below its top.".into());
+            return Err(if last { "The part has no flat place that looks up." } else { "The part has no flat floor below its top." }.into());
         }
     }
     todo.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -152,17 +161,25 @@ pub fn pocket(w: &mut Work) -> Result<(), String> {
             let left = Area(left.0.into_iter().filter(|s| Area(vec![s.clone()]).grow(-0.02).size() > 1e-3).collect());
             left.grow(w.r).and(a)
         };
-        let all = steps(w.top, bottom, w.op.step_down);
+        let mut all = steps(w.top, bottom, w.op.step_down);
+        if last {
+            let high = w.begun.map_or(w.top, |l| l.over_area(&full, w.r));
+            if high > bottom + w.op.step_down.max(0.1) * 1.5 {
+                w.note(format!("Up to {} mm stand over a flat place: clear that away first.", n(((high - bottom) * 100.0).round() / 100.0)));
+            }
+            all = vec![(high.max(bottom + 0.01), bottom)];
+        }
         // The same at every height, unless the walls lean.
         let highest = middle(w, all[0].1, w.op.leave);
         let same = all.len() == 1 || highest.minus(&full).size() < 1e-3 * full.size() + 0.01;
-        if same {
-            let a = work(&full, w);
-            if a.empty() {
-                w.note(if w.op.rest > w.tool.diameter { "Nothing is left there by the thicker tool." } else { "What holds the stock covers one of its floors." });
-                continue;
-            }
-            for s in &a.0 {
+        let whole = work(&full, w);
+        if same && whole.empty() {
+            w.note(if w.op.rest > w.tool.diameter { "Nothing is left there by the thicker tool." } else { "What holds the stock covers one of its floors." });
+            continue;
+        }
+        let begun = w.pen.steps.len();
+        if same && w.begun.is_none() {
+            for s in &whole.0 {
                 let a = Area(vec![s.clone()]);
                 let (l, rim) = (strips(&a, &h, &block, &|f| (w.tell)((i as f64 + f) / count as f64))?, a.rim());
                 for (from, to) in &all {
@@ -170,13 +187,31 @@ pub fn pocket(w: &mut Work) -> Result<(), String> {
                 }
             }
         } else {
+            // Each level for itself: what is left there of the operations
+            // before.
+            let line = (!own).then(|| a.rim());
+            let at = |w: &Work, z: f64| {
+                let a2 = if same { whole.clone() } else { work(&middle(w, z, w.op.leave), w) };
+                let walls = match &line { Some(_) => None, None => Some(w.part.above(z).rim()) };
+                let want = w.wanted(&a2, &a, line.as_ref().or(walls.as_ref()).filter(|_| !last), z);
+                (a2, want)
+            };
+            let (mut last, mut ways): (crate::rest::Want, Vec<clear::Strip>) = Default::default();
             for (k, (from, to)) in all.iter().enumerate() {
-                let a = work(&middle(w, *to, w.op.leave), w);
-                let l = strips(&a, &h, &block, &|f| (w.tell)((i as f64 + (k as f64 + f) / all.len() as f64) / count as f64))?;
-                clear::level(&mut w.pen, &l, &a.rim(), &solid, &h, *from, *to);
+                let (a, want) = at(w, *to);
+                if want.empty() {
+                    continue;
+                }
+                if !want.like(&last, 1e-3 * w.r * w.r) {
+                    ways = strips(&want.area, &h, &want.stock, &|f| (w.tell)((i as f64 + (k as f64 + f) / all.len() as f64) / count as f64))?;
+                    last = want;
+                }
+                let (rim, stock) = (a.rim(), last.stock.rim());
+                clear::level(&mut w.pen, &ways, &rim, &stock, &h, *from, *to);
+                w.skim(&last.ways, &rim, &stock, *from, *to);
             }
         }
-        if w.op.finish && w.op.leave > 0.0 {
+        if w.pen.steps.len() > begun && w.op.finish && w.op.leave > 0.0 {
             let a = middle(w, bottom, 0.0);
             let rim = a.rim();
             for l in a.loops() {
@@ -185,7 +220,7 @@ pub fn pocket(w: &mut Work) -> Result<(), String> {
             }
         }
     }
-    if w.pen.steps.is_empty() { Err("There is nothing to cut.".into()) } else { Ok(()) }
+    if w.pen.steps.is_empty() { Err(crate::EMPTY.into()) } else { Ok(()) }
 }
 
 /// Which tool would get in.
@@ -209,7 +244,7 @@ fn floor(w: &Work, z: f64) -> Area {
 
 /// Round a closed line at one or more depths, with a way on and off at the
 /// side that is free (its left when climbing).
-fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2) -> bool, entry: Entry, tabs_at: f64) {
+pub fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2) -> bool, entry: Entry, tabs_at: f64) {
     // Begun in the middle of its longest side.
     let k = l.len();
     let i = (0..k).max_by(|a, b| l[*a].distance(l[(a + 1) % k]).total_cmp(&l[*b].distance(l[(b + 1) % k]))).unwrap();
@@ -244,7 +279,18 @@ fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2)
     let least = |s: f64, z: f64| if tabs.iter().any(|t| (s - t).abs() < half) { z.max(tabs_at) } else { z };
     let mut marks: Vec<f64> = tabs.iter().flat_map(|t| [t - half, t + half]).filter(|s| *s > 0.0 && *s < long).collect();
     marks.sort_by(f64::total_cmp);
+    // The control takes up the wear on a straight way of its own, before the
+    // arc and after it.
+    let long_on = side * (w.r * 0.25).max(0.5);
+    let wear = w.op.wear && r > 0.0 && [a, off].iter().all(|p| free(*p + long_on) && free(*p + long_on * 0.5));
+    if w.op.wear && !wear {
+        w.note("There is no room to take up the wear of the tool at one of its places: it is not corrected there. Try a shorter lead in.");
+    }
     let lead = |w: &mut Work, z: f64| {
+        if wear {
+            w.pen.steps.push(Step::Wear(Some(w.op.climb)));
+            w.pen.line(a.extend(z), For::Lead);
+        }
         if r > 0.0 {
             w.pen.arc(mid.extend(z), c, !w.op.climb, For::Lead);
         }
@@ -252,6 +298,10 @@ fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2)
     let away = |w: &mut Work, z: f64| {
         if r > 0.0 {
             w.pen.arc(off.extend(z), c, !w.op.climb, For::Lead);
+        }
+        if wear {
+            w.pen.steps.push(Step::Wear(None));
+            w.pen.line((off + long_on).extend(z), For::Lead);
         }
     };
     // Once round, from one height to another.
@@ -272,7 +322,7 @@ fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2)
         w.pen.along(&run, if from > to { For::Plunge } else { For::Cut });
     };
     let gap = 0.5;
-    let start = if r > 0.0 { a } else { mid };
+    let start = if wear { a + long_on } else if r > 0.0 { a } else { mid };
     if entry == Entry::Plunge {
         for (_, to) in levels {
             w.pen.hop(start);
@@ -303,6 +353,24 @@ fn around(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)], free: &dyn Fn(DVec2)
 }
 
 pub fn contour(w: &mut Work) -> Result<(), String> {
+    // From far to near, if it was told to come in more than one cut.
+    let cuts = w.op.cuts.clamp(1, 200);
+    if cuts > 1 && w.op.side != Side::On {
+        for k in (0..cuts).rev() {
+            let had = w.pen.steps.len();
+            let r = once(w, k as f64 * w.op.cut_step.max(0.01), k == 0);
+            // (Further out it may not fit, or have nothing to do.)
+            if k == 0 && had == 0 || matches!(&r, Err(e) if e == "Stopped.") {
+                r?;
+            }
+        }
+        return Ok(());
+    }
+    once(w, 0.0, true)
+}
+
+/// Round it once, so much further from the wall.
+fn once(w: &mut Work, more: f64, last: bool) -> Result<(), String> {
     // The area gone round, and how deep.
     let mut todo: Vec<(Area, f64)> = vec![];
     let lowest = w.part.lo.z - w.op.through;
@@ -329,7 +397,8 @@ pub fn contour(w: &mut Work) -> Result<(), String> {
     if todo.is_empty() && open.is_empty() {
         return Err("Select flat faces, edges or a sketch to go round, or nothing for the whole part.".into());
     }
-    let far = w.r + w.op.leave;
+    let far = w.r + w.op.leave + more;
+    let had = w.pen.steps.len();
     let count = todo.len();
     for (i, (a, bottom)) in todo.into_iter().enumerate() {
         if (w.tell)(i as f64 / count.max(1) as f64) {
@@ -344,7 +413,8 @@ pub fn contour(w: &mut Work) -> Result<(), String> {
         if line.empty() {
             return Err(format!("A {} mm tool does not fit in there.", n(w.tool.diameter)));
         }
-        let walls = w.part.above(bottom.max(w.part.lo.z + 1e-3)).grow(far - 5e-3).rim();
+        let walls = w.barred(w.part.above(bottom.max(w.part.lo.z + 1e-3)).grow(w.r + w.op.leave - 5e-3)).rim();
+        let edge = a.rim();
         let all = steps(w.top, bottom, w.op.step_down);
         let tabs = if w.op.tabs > 0 { bottom.max(w.part.lo.z) + w.op.tab_height } else { f64::MIN };
         for l in line.loops() {
@@ -361,6 +431,7 @@ pub fn contour(w: &mut Work) -> Result<(), String> {
                 }
                 w.note("Something of the part is in its way: it goes only where it can.");
                 for p in pieces {
+                    let all = w.levels(&p, None, &all);
                     open_way(w, &p, &all);
                 }
                 continue;
@@ -369,13 +440,26 @@ pub fn contour(w: &mut Work) -> Result<(), String> {
                 return Err("The part itself is in the way: this would cut into it. Use Engrave for shallow lines.".into());
             }
             let e = if w.op.entry == Entry::Plunge { Entry::Plunge } else { Entry::Ramp };
+            // Down from where something is left.
+            let ring: Vec<DVec2> = l.iter().chain(&l[..1]).copied().collect();
+            let all = w.levels(&ring, (w.op.side != Side::On).then_some(&edge), &all);
+            if all.is_empty() {
+                continue;
+            }
             around(w, &l, &all, &|p| !walls.has(p), e, tabs);
+            if last && w.op.tabs == 0 {
+                // Once more in one go: what bent the tool away is gone.
+                let deep = [(all[0].0, all[all.len() - 1].1)];
+                for _ in 0..w.op.spring.min(20) {
+                    around(w, &l, &deep, &|p| !walls.has(p), Entry::Plunge, tabs);
+                }
+            }
         }
     }
     for (l, bottom) in open {
         let bottom = bottom + w.op.leave_floor;
         reach(w, bottom)?;
-        let walls = w.part.above(bottom.max(w.part.lo.z + 1e-3)).grow(far - 3e-3).rim();
+        let walls = w.barred(w.part.above(bottom.max(w.part.lo.z + 1e-3)).grow(w.r + w.op.leave - 3e-3)).rim();
         let way = if w.op.side == Side::On { l } else { beside_line(&l, far, (w.op.side == Side::Outside) == w.op.climb) };
         let all = steps(w.top, bottom, w.op.step_down);
         let pieces = apart(&way, &walls);
@@ -383,10 +467,11 @@ pub fn contour(w: &mut Work) -> Result<(), String> {
             return Err("The part itself is in the way. Try the other side.".into());
         }
         for p in pieces {
+            let all = w.levels(&p, None, &all);
             open_way(w, &p, &all);
         }
     }
-    if w.pen.steps.is_empty() { Err("There is nothing to cut.".into()) } else { Ok(()) }
+    if w.pen.steps.len() == had { Err(crate::EMPTY.into()) } else { Ok(()) }
 }
 
 /// The highest of the part just outside a face, if any is lower than it.
@@ -428,7 +513,7 @@ fn apart(l: &[DVec2], walls: &Rim) -> Vec<Vec<DVec2>> {
 }
 
 /// A line `d` to the right or left of another, without loops.
-fn beside_line(l: &[DVec2], d: f64, right: bool) -> Vec<DVec2> {
+pub fn beside_line(l: &[DVec2], d: f64, right: bool) -> Vec<DVec2> {
     let l = crate::area::thin(l, 1e-4);
     let mut out: Vec<Vec<DVec2>> = vec![];
     for s in Area::along(&l, d).loops() {
@@ -458,7 +543,7 @@ fn beside_line(l: &[DVec2], d: f64, right: bool) -> Vec<DVec2> {
     best
 }
 
-fn open_way(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)]) {
+pub fn open_way(w: &mut Work, l: &[DVec2], levels: &[(f64, f64)]) {
     let rise = w.how().ramp;
     for (from, to) in levels {
         w.pen.hop(l[0]);
@@ -515,6 +600,8 @@ pub fn drill(w: &mut Work) -> Result<(), String> {
             None => left.push(b),
         }
     }
+    let begun = w.begun;
+    let high = |w: &Work, p: DVec2| begun.map_or(w.top, |l| l.high(p, d / 2.0 + l.cell()).max(w.block.lo.z).min(w.top));
     let half = (w.tool.angle.clamp(20.0, 179.9) / 2.0).to_radians().tan();
     let mut at = DVec2::splat(-1e6);
     while !left.is_empty() {
@@ -541,9 +628,92 @@ pub fn drill(w: &mut Work) -> Result<(), String> {
         }
         let tap = (kind == ToolKind::Tap).then_some((pitch, w.op.left_hand));
         let rpm = w.op.rpm.unwrap_or(w.tool.rpm);
-        w.pen.hole(Hole { at: b.at, from: (w.top.max(b.top) + w.retract).min(w.pen.over), to, peck: if tap.is_some() || kind == ToolKind::Reamer { 0.0 } else { w.op.peck.max(0.0) }, dwell: w.op.dwell.max(0.0), feed: if tap.is_some() { rpm * pitch } else { w.pen.plunge }, tap, ream: kind == ToolKind::Reamer });
+        w.pen.hole(Hole { at: b.at, from: (high(w, b.at).max(b.top) + w.retract).min(w.pen.over), to, peck: if tap.is_some() || kind == ToolKind::Reamer { 0.0 } else { w.op.peck.max(0.0) }, dwell: w.op.dwell.max(0.0), feed: if tap.is_some() { rpm * pitch } else { w.pen.plunge }, tap, ream: kind == ToolKind::Reamer });
     }
     Ok(())
+}
+
+/// Round holes wider than the tool: down in a helix, once round at the
+/// bottom, and out in rings.
+pub fn helix(w: &mut Work) -> Result<(), String> {
+    let mut l: Vec<crate::Bore> = vec![];
+    for b in w.sight.bores.iter().filter(|b| w.sight.some || b.r * 2.0 > w.tool.diameter * 1.05) {
+        if !l.iter().any(|x| x.at.distance(b.at) < 1e-3 && (x.r - b.r).abs() < 1e-3 && (x.top - b.top).abs() < 1e-3) {
+            l.push(*b);
+        }
+    }
+    if l.is_empty() {
+        return Err(if w.sight.some { "Select round holes that look up." } else { "There is no round hole that is wider than the tool." }.into());
+    }
+    // The upper ones first: a wide one may lie over a narrow one.
+    l.sort_by(|a, b| b.top.total_cmp(&a.top));
+    let begun = w.begun;
+    let mut some = false;
+    for b in l {
+        let far = b.r - w.op.leave - w.r;
+        if far < 0.01 * w.r {
+            return Err(format!("A {} mm tool has no room to go round in a hole of {} mm: drill it, or use a thinner one.", n(w.tool.diameter), n(b.r * 2.0)));
+        }
+        let floor = w.part.drop(b.at, &Cutter::flat(b.r * 0.98)).filter(|z| *z < b.top - 1e-3);
+        let bottom = w.op.depth.map_or(floor.map_or(b.bottom - w.op.through, |z| z.max(b.bottom) + w.op.leave_floor), |d| b.top - d);
+        let top = begun.map_or(w.top, |l| l.high(b.at, b.r + l.cell()).max(w.block.lo.z).min(w.top)).max(b.top);
+        reach(w, bottom)?;
+        let each = (w.op.step_over * w.tool.diameter).clamp(0.02 * w.r, 1.9 * w.r);
+        let k = (far / each).ceil().max(1.0) as usize;
+        let radii: Vec<f64> = (1..=k).map(|i| far * i as f64 / k as f64).filter(|r| w.begun.is_none() || {
+            let ring: Vec<DVec2> = (0..=48).map(|i| b.at + DVec2::from_angle(i as f64 / 48.0 * TAU) * *r).collect();
+            w.meets(&ring, None, bottom)
+        }).collect();
+        let whole = radii.len() == k;
+        for (i, r) in radii.iter().enumerate() {
+            some = true;
+            // Counterclockwise in a hole is climbing.
+            let cw = !w.op.climb;
+            let on = b.at + DVec2::X * *r;
+            let first = i == 0;
+            let from = (top + 0.5).min(w.pen.over);
+            if first {
+                w.pen.hop(on);
+                w.pen.rapid(on.extend(from));
+            }
+            if first || !whole {
+                // As steep as it may, no more than a step down for each turn.
+                if !first {
+                    w.pen.hop(on);
+                    w.pen.rapid(on.extend(from));
+                }
+                let fall = (TAU * r * w.how().ramp).min(w.op.step_down.max(0.01));
+                let turns = ((from - bottom) / fall).ceil().max(1.0) as usize;
+                for t in 1..=turns {
+                    w.pen.arc(on.extend(from + (bottom - from) * t as f64 / turns as f64), b.at, cw, For::Plunge);
+                }
+            } else {
+                // The hole stands open inside: from ring to ring in levels.
+                w.pen.hop(b.at + DVec2::X * radii[i - 1]);
+                let mut z = top;
+                w.pen.rapid((b.at + DVec2::X * radii[i - 1]).extend((z + 0.5).min(w.pen.over)));
+                for (_, to) in steps(top, bottom, w.op.step_down) {
+                    if z < top {
+                        w.pen.line((b.at + DVec2::X * radii[i - 1]).extend(z), For::Lead);
+                    }
+                    w.pen.line((b.at + DVec2::X * radii[i - 1]).extend(to), For::Plunge);
+                    w.pen.line(on.extend(to), For::Lead);
+                    w.pen.arc(on.extend(to), b.at, cw, For::Cut);
+                    z = to;
+                }
+                w.pen.line((b.at + DVec2::X * radii[i - 1]).extend(bottom), For::Lead);
+                w.pen.up();
+                continue;
+            }
+            for _ in 0..=if i + 1 == radii.len() { w.op.spring.min(20) } else { 0 } {
+                w.pen.arc(on.extend(bottom), b.at, cw, For::Cut);
+            }
+            // Off the wall before it comes up.
+            w.pen.line((b.at + DVec2::X * r * 0.5).extend(bottom), For::Lead);
+            w.pen.up();
+        }
+    }
+    if some { Ok(()) } else { Err(crate::EMPTY.into()) }
 }
 
 pub fn chamfer(w: &mut Work) -> Result<(), String> {

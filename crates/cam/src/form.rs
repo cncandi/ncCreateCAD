@@ -5,6 +5,7 @@ use crate::area::{Area, Rim, thin3, turn};
 use crate::clear::{self, begun, rows, strips};
 use crate::flat::steps;
 use crate::path::For;
+use crate::rest::Want;
 use crate::shape::{Cutter, Grid};
 use crate::{Work, many, n};
 use glam::{DVec2, DVec3};
@@ -23,23 +24,22 @@ pub fn rough(w: &mut Work) -> Result<(), String> {
     z.sort_by(|a, b| b.total_cmp(a));
     z.dedup_by(|a, b| (*a - *b).abs() < 0.02);
     let block = w.block.area();
-    let within = if w.sight.faces.empty() { None } else { Some(w.sight.faces.grow(w.r)) };
-    let solid = block.rim();
+    let some = if w.sight.faces.empty() { None } else { Some(w.sight.faces.grow(w.r)) };
     let h = w.how();
     let gap = w.r + w.op.leave;
     let rest = w.op.rest > w.tool.diameter;
     let count = z.len();
-    let areas: Vec<Area> = {
+    let areas: Vec<(Area, Want)> = {
         let w = &*w;
         many(count, |i| {
             if (w.tell)(0.02) {
-                return Area::default();
+                return Default::default();
             }
             let above = w.part.above(z[i] - w.op.leave_floor + 1e-3);
             let walls = above.grow(gap);
             // Over the block, and about the part where it stands out of it.
             let mut a = block.union(&above.grow(gap + 0.05).and(&block.grow(gap + 0.05))).minus(&walls);
-            if let Some(f) = &within {
+            if let Some(f) = &some {
                 a = a.and(f);
             }
             if rest {
@@ -50,19 +50,18 @@ pub fn rough(w: &mut Work) -> Result<(), String> {
                 a = left.grow(w.r * 0.9).and(&a);
             }
             let mut a = w.free(a, z[i]);
-            if let Some(b) = w.begun {
-                a = a.and(&b.higher(z[i] + 0.02).grow(w.r * 0.9));
-            }
             // Slivers no tool is sent for.
             a.0.retain(|s| Area(vec![s.clone()]).size() > 0.02 * w.r);
-            a
+            // (About the block it goes over the edge.)
+            let want = w.wanted(&a, &some.as_ref().map_or(block.clone(), |f| block.and(f)), w.begun.map(|_| above.rim()).as_ref(), z[i]);
+            (a, want)
         })
     };
     // Between upright walls one level is like the one over it.
     let mut first: Vec<usize> = vec![];
     for (i, a) in areas.iter().enumerate() {
         let small = 1e-3 * w.r * w.r;
-        let same = first.last().copied().filter(|k| (areas[*k].size() - a.size()).abs() < small && areas[*k].minus(a).size() < small && a.minus(&areas[*k]).size() < small);
+        let same = first.last().copied().filter(|k| (areas[*k].0.size() - a.0.size()).abs() < small && a.1.like(&areas[*k].1, small));
         first.push(same.unwrap_or(i));
     }
     let own: Vec<usize> = (0..count).filter(|i| first[*i] == *i).collect();
@@ -71,7 +70,7 @@ pub fn rough(w: &mut Work) -> Result<(), String> {
         let w = &*w;
         many(own.len(), |k| {
             let part = |f: f64| 0.05 + 0.9 * (ready.load(std::sync::atomic::Ordering::Relaxed) as f64 + f) / own.len() as f64;
-            let l = strips(&areas[own[k]], &h, &block, &|f| (w.tell)(part(f)));
+            let l = strips(&areas[own[k]].1.area, &h, &areas[own[k]].1.stock, &|f| (w.tell)(part(f)));
             ready.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             l
         })
@@ -80,19 +79,27 @@ pub fn rough(w: &mut Work) -> Result<(), String> {
     let mut top = w.top;
     for (i, z) in z.into_iter().enumerate() {
         let l = &ways[own.binary_search(&first[i]).unwrap()];
-        if !l.is_empty() {
-            clear::level(&mut w.pen, l, &areas[first[i]].rim(), &solid, &h, top, z);
+        let (a, want) = &areas[first[i]];
+        if !want.empty() {
+            let (rim, stock) = (a.rim(), want.stock.rim());
+            clear::level(&mut w.pen, l, &rim, &stock, &h, top, z);
+            w.skim(&want.ways, &rim, &stock, top, z);
             w.pen.up();
         }
         top = z;
     }
-    if w.pen.steps.is_empty() { Err(if rest { crate::NOTHING.into() } else if w.begun.is_some() { crate::GONE.into() } else { "There is nothing to cut.".to_string() }) } else { Ok(()) }
+    if w.pen.steps.is_empty() { Err(if rest { crate::NOTHING.into() } else { crate::EMPTY.to_string() }) } else { Ok(()) }
 }
 
 /// Points so near to each other that the way over the shape is true to the
 /// tolerance; None where the tool must not go.
 fn draped(w: &Work, l: &[DVec2], low: f64, ok: &(dyn Fn(DVec2) -> bool + Sync)) -> Vec<Vec<DVec3>> {
-    let at = |p: DVec2| p.extend(w.part.drop(p, &w.cut).map_or(low, |z| z + w.op.leave).max(low));
+    laid(w, l, low, w.op.leave, ok)
+}
+
+/// So much over the shape, or under it.
+fn laid(w: &Work, l: &[DVec2], low: f64, over: f64, ok: &(dyn Fn(DVec2) -> bool + Sync)) -> Vec<Vec<DVec3>> {
+    let at = |p: DVec2| p.extend(w.part.drop(p, &w.cut).map_or(low, |z| z + over).max(low));
     let tol = w.op.tolerance.clamp(0.002, 0.1) * 0.5;
     let mut out: Vec<Vec<DVec3>> = vec![];
     let mut now: Vec<DVec3> = vec![];
@@ -149,6 +156,8 @@ pub fn finish(w: &mut Work) -> Result<(), String> {
     // Where its middle goes: over what was selected, or the whole part.
     let whole = w.sight.faces.empty();
     let area = if whole { w.part.above(low - w.op.leave).filled().grow(w.r * 0.5) } else { w.sight.faces.grow(0.02) };
+    let area = w.kept(area);
+    let whole = whole && w.sight.contain.is_none() && w.sight.avoid.is_none();
     let Some((lo, hi)) = area.bounds() else { return Err("There is nothing to finish.".into()) };
     let rim = area.rim();
     let left = left_by(w, lo, hi, low)?;
@@ -473,3 +482,180 @@ fn scallop(w: &mut Work, area: &Area, rim: &Rim, low: f64, over: f64, ok: &(dyn 
     Ok(())
 }
 
+
+/// Lines from above laid on the shape, and cut in as deep all over.
+pub fn project(w: &mut Work) -> Result<(), String> {
+    if w.sight.lines.is_empty() {
+        return Err("Select a sketch or edges to lay on the shape.".into());
+    }
+    let deep = w.op.depth.unwrap_or(0.2);
+    let part = w.part;
+    // Only where there is something under its middle.
+    let on = |p: DVec2| part.top(p).is_some();
+    let kept = |a: Area| w.kept(a).rim();
+    let may = (w.sight.contain.is_some() || w.sight.avoid.is_some()).then(|| kept(w.block.area()));
+    let ok = |p: DVec2| on(p) && may.as_ref().is_none_or(|m| m.has(p));
+    let mut left: Vec<Vec<DVec2>> = w.sight.lines.iter().map(|l| l.iter().map(|p| p.truncate()).collect()).collect();
+    let mut at = DVec2::ZERO;
+    while !left.is_empty() {
+        let near = |l: &Vec<DVec2>| l[0].distance(at).min(l[l.len() - 1].distance(at));
+        let i = (0..left.len()).min_by(|a, b| near(&left[*a]).total_cmp(&near(&left[*b]))).unwrap();
+        let mut l = left.swap_remove(i);
+        if l[l.len() - 1].distance(at) < l[0].distance(at) {
+            l.reverse();
+        }
+        at = l[l.len() - 1];
+        for (_, to) in steps(0.0, -deep, w.op.step_down) {
+            for l in laid(w, &l, w.part.lo.z - deep, to, &ok) {
+                down(w, l[0]);
+                w.pen.along(&l, For::Cut);
+                w.pen.up();
+            }
+        }
+    }
+    if w.pen.steps.is_empty() { Err("The lines lie beside the part, seen from above.".into()) } else { Ok(()) }
+}
+
+/// Along the creases a tool runs in when it touches the shape on two sides.
+pub fn pencil(w: &mut Work) -> Result<(), String> {
+    let low = w.op.depth.map_or(w.part.lo.z, |d| w.part.hi.z - d) + w.op.leave;
+    let area = if w.sight.faces.empty() { Area::rect(w.part.lo.truncate(), w.part.hi.truncate()) } else { w.sight.faces.grow(0.02) };
+    let area = w.kept(area);
+    let Some((lo, hi)) = area.bounds() else { return Err("There is nothing to finish.".into()) };
+    let rim = area.rim();
+    let part = w.part;
+    let cut = w.cut;
+    let most = if cfg!(target_arch = "wasm32") { 500.0 } else { 1200.0 };
+    let cell = (w.r * 0.08).max((hi - lo).max_element() / most).max(0.02);
+    let drop = |p: DVec2| part.drop(p, &cut).unwrap_or(f64::MIN);
+    let g = Grid::new(lo - cell * 2.0, hi + cell * 2.0, cell, drop);
+    if (w.tell)(0.5) {
+        return Err("Stopped.".into());
+    }
+    // Where the slope turns up from one cell to the next, across which way,
+    // and how much.
+    let ways = [(1i64, 0i64), (0, 1), (1, 1), (1, -1)];
+    let z = |x: i64, y: i64| if x < 0 || y < 0 || x as usize >= g.n[0] || y as usize >= g.n[1] { f64::MIN } else { g.z[y as usize * g.n[0] + x as usize] };
+    let found: Vec<Vec<Option<DVec2>>> = many(g.n[1], |y| (0..g.n[0]).map(|x| {
+        let (i, j) = (x as i64, y as i64);
+        let c = z(i, j);
+        let p = g.at(x, y);
+        if c == f64::MIN || !rim.has(p) {
+            return None;
+        }
+        let mut best: Option<(f64, DVec2)> = None;
+        for (a, b) in ways {
+            let (u, v) = (z(i - a, j - b), z(i + a, j + b));
+            if u == f64::MIN || v == f64::MIN {
+                continue;
+            }
+            let d = DVec2::new(a as f64, b as f64) * cell;
+            let bend = (u + v - 2.0 * c) / d.length();
+            if bend > 0.35 && best.is_none_or(|x| bend > x.0) {
+                best = Some((bend, if v > u { d } else { -d }));
+            }
+        }
+        // To where it begins to rise.
+        let (_, d) = best?;
+        let slope = c - drop(p - d);
+        if !(slope.abs() < d.length() * 6.0) {
+            return None;
+        }
+        let (mut a, mut b) = (0.0, 1.0);
+        for _ in 0..12 {
+            let m = (a + b) / 2.0;
+            if drop(p + d * m) <= c + slope * m + 0.004 { a = m } else { b = m }
+        }
+        Some(p + d * a)
+    }).collect());
+    if (w.tell)(0.8) {
+        return Err("Stopped.".into());
+    }
+    // Points near each other in a row: one for each place first.
+    let near = cell * 2.6;
+    let key = |p: DVec2| (((p.x - lo.x) / near).floor() as i64, ((p.y - lo.y) / near).floor() as i64);
+    let mut bins: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    let mut pts: Vec<DVec2> = vec![];
+    for p in found.into_iter().flatten().flatten() {
+        let (kx, ky) = key(p);
+        let close = (-1..=1).any(|a| (-1..=1).any(|b| bins.get(&(kx + a, ky + b)).is_some_and(|l| l.iter().any(|i| pts[*i].distance(p) < cell * 0.9))));
+        if !close {
+            bins.entry((kx, ky)).or_default().push(pts.len());
+            pts.push(p);
+        }
+    }
+    let mut used = vec![false; pts.len()];
+    let next = |at: DVec2, way: DVec2, used: &[bool]| {
+        let (kx, ky) = key(at);
+        (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter_map(|(a, b)| bins.get(&(kx + a, ky + b))).flatten().copied().filter(|i| !used[*i]).filter_map(|i| {
+            let d = pts[i] - at;
+            let l = d.length();
+            let on = if way == DVec2::ZERO { 1.0 } else { d.dot(way) / l.max(1e-9) };
+            (l < near && on > 0.3).then_some((l * (2.0 - on), i))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+    };
+    let mut lines: Vec<Vec<DVec2>> = vec![];
+    for i in 0..pts.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let mut l = std::collections::VecDeque::from([pts[i]]);
+        for end in [false, true] {
+            loop {
+                let k = l.len();
+                let (at, back) = if end { (l[0], l[(k - 1).min(4)]) } else { (l[k - 1], l[k.saturating_sub(5)]) };
+                let Some(j) = next(at, (at - back).normalize_or_zero(), &used) else { break };
+                used[j] = true;
+                // (Those beside it are of the same line.)
+                let (kx, ky) = key(pts[j]);
+                let piece = [at, pts[j]];
+                for a in -1..=1 {
+                    for b in -1..=1 {
+                        for o in bins.get(&(kx + a, ky + b)).into_iter().flatten() {
+                            if crate::area::onto(piece, pts[*o]).distance(pts[*o]) < cell * 1.6 { used[*o] = true }
+                        }
+                    }
+                }
+                if end { l.push_front(pts[j]) } else { l.push_back(pts[j]) }
+            }
+        }
+        let mut l: Vec<DVec2> = l.into();
+        if l.len() > 8 && l[0].distance(l[l.len() - 1]) < near {
+            l.push(l[0]);
+        }
+        let long: f64 = l.windows(2).map(|w| w[0].distance(w[1])).sum();
+        if long > w.r {
+            lines.push(crate::area::thin(&l, cell * 0.25));
+        }
+    }
+    if lines.is_empty() {
+        return Err("The shape has no inside corner that is tighter than this tool.".into());
+    }
+    let ok = |p: DVec2| rim.has(p);
+    let mut at = lines[0][0];
+    while !lines.is_empty() {
+        let near = |l: &Vec<DVec2>| l[0].distance(at).min(l[l.len() - 1].distance(at));
+        let i = (0..lines.len()).min_by(|a, b| near(&lines[*a]).total_cmp(&near(&lines[*b]))).unwrap();
+        let mut l = lines.swap_remove(i);
+        if l[l.len() - 1].distance(at) < l[0].distance(at) {
+            l.reverse();
+        }
+        at = l[l.len() - 1];
+        // (Not up and down upright corners.)
+        let level: Vec<Vec<DVec3>> = draped(w, &l, low, &ok).iter().flat_map(|l| {
+            let mut out: Vec<Vec<DVec3>> = vec![vec![l[0]]];
+            for e in l.windows(2) {
+                let steep = (e[1].z - e[0].z).abs() > 4.0 * e[0].truncate().distance(e[1].truncate()) && (e[1].z - e[0].z).abs() > 0.05;
+                if steep { out.push(vec![e[1]]) } else { out.last_mut().unwrap().push(e[1]) }
+            }
+            out
+        }).filter(|l| l.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>() > w.r).collect();
+        for l in level {
+            down(w, l[0]);
+            w.pen.along(&l, For::Cut);
+            w.pen.up();
+        }
+    }
+    if w.pen.steps.is_empty() { Err("There is nothing to finish.".into()) } else { Ok(()) }
+}

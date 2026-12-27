@@ -2006,7 +2006,7 @@ mod tests {
         // Nothing more stands on it, and it says so; a block of its own has more.
         let under = ai.ok("cam", json!({ "setup": { "up": "-y" }, "operations": [{ "type": "Face Mill" }] }));
         let under = done(&mut ai, under);
-        assert!(under["failed"][0]["why"].as_str().unwrap().contains("nothing to take off"), "{under}");
+        assert!(under["left_out"][0]["why"].as_str().unwrap().contains("leaves nothing"), "{under}");
         assert!(ai.raw("cam", json!({ "setup": { "name": "Mill Setup 2", "stock": "after" } }))["isError"] == true);
         let under = ai.ok("cam", json!({ "setup": { "name": "Mill Setup 2", "stock": { "block": [2, 2, 2, 2, 0, 1] } } }));
         let under = done(&mut ai, under);
@@ -2039,6 +2039,156 @@ mod tests {
         let p = ai.ok("cam_program", json!({}));
         println!("{p:#}");
         assert!(p.to_string().to_uppercase().contains("EXPERIMENTAL"));
+    }
+
+    /// The program of the open setup, all of it.
+    fn written(ai: &mut Ai) -> String {
+        let to = std::env::temp_dir().join(format!("mendy-cam-{}-{:?}.nc", std::process::id(), std::thread::current().id()));
+        let v = ai.ok("cam_program", json!({ "save": to }));
+        let files: Vec<String> = v["saved"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
+        files.iter().map(|f| { let t = std::fs::read_to_string(f).unwrap(); std::fs::remove_file(f).unwrap(); t }).collect()
+    }
+
+    fn cut(ai: &mut Ai, a: Value) -> Value {
+        let begin = std::time::Instant::now();
+        let mut v = ai.ok("cam", a);
+        for _ in 0..60 {
+            if v["running"].is_null() { break; }
+            v = ai.ok("cam_results", json!({}));
+        }
+        println!("cut in {:.1?}", begin.elapsed());
+        v
+    }
+
+    /// A shaft in a rotary axis: a groove all round, a hole from its side, a
+    /// line wrapped around it; one tool out of the library.
+    #[test]
+    fn cam_about_a_rotary_axis() {
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        ai.ok("batch", json!({ "commands": [
+            { "command": "cylinder", "params": { "diameter": 40, "height": 25, "base": [0, 0, 0], "axis": "x" } },
+            { "command": "cylinder", "params": { "diameter": 30, "height": 15, "base": [25, 0, 0], "axis": "x" } },
+            { "command": "cylinder", "params": { "diameter": 40, "height": 40, "base": [40, 0, 0], "axis": "x" } },
+            { "command": "cylinder", "params": { "diameter": 6, "height": 30, "base": [60, 0, 0], "axis": "y", "cut": true } },
+        ] }));
+        ai.ok("create_sketch", json!({ "plane": "front", "entities": [{ "type": "line", "from": [5, -20], "to": [15, 20] }], "name": "Mark" }));
+        let v = cut(&mut ai, json!({
+            "machine": { "post": "LinuxCnc", "rotary": "A", "max_rpm": 12000 },
+            "setup": { "type": "rotary", "up": "x" },
+            "operations": [
+                { "type": "Face Mill", "tool": { "kind": "EndMill", "diameter": 8 }, "step_down": 1 },
+                { "type": "Pocket", "tool": { "kind": "EndMill", "diameter": 6 }, "faces": [[32, 15, 0]], "step_down": 2.5 },
+                { "type": "Drill", "tool": { "library": "6 mm Drill" }, "faces": [[60, 10, 3]] },
+                { "type": "Engrave", "tool": { "kind": "VBit", "diameter": 6 }, "sketches": ["Mark"], "depth": 0.3 },
+            ],
+        }));
+        println!("{v:#}");
+        assert_eq!((v["may_be_written"].clone(), v["toolpaths"].as_array().unwrap().len()), (json!(true), 4), "{v}");
+        assert!(v["cut_into_the_part_mm"].as_f64().unwrap() < 0.4, "{v}");
+        // The hole is drilled down to the axis.
+        assert!(v["left_over_the_part_mm"].as_f64().unwrap() < 2.0, "{v}");
+        // (For a look at it in the app.)
+        if let Ok(d) = std::env::var("MENDY_KEEP") { ai.ok("save_document", json!({ "path": format!("{d}/ROTARY.mcpart"), "overwrite": true })); }
+        let p = written(&mut ai);
+        assert!(p.contains(" A") && p.contains("G93") && p.contains("G94"), "{}", &p[..3000]);
+        // What is not for it, and a machine without the axis.
+        assert!(ai.raw("cam", json!({ "operations": [{ "type": "Swarf Mill" }] }))["isError"] == true);
+        assert!(ai.fails("cam", json!({ "operations": [{ "type": "Drill", "tool": { "library": "99 mm Drill" } }] })).contains("tool library"));
+        cut(&mut ai, json!({ "machine": { "rotary": "None" } }));
+        assert!(ai.fails("cam_program", json!({})).contains("rotary"));
+        // The report draws it as it lies.
+        let to = std::env::temp_dir().join(format!("mendy-cam-round-{}.pdf", std::process::id()));
+        cut(&mut ai, json!({ "machine": { "rotary": "B" } }));
+        ai.ok("cam_program", json!({ "report": to }));
+        if std::env::var("MENDY_KEEP").is_err() { std::fs::remove_file(to).unwrap(); }
+    }
+
+    /// Leaning walls with the side of the tool, and a ball that leans along a
+    /// round edge; a slot in loops, and its mirror image.
+    #[test]
+    fn cam_that_leans_and_loops() {
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        ai.ok("batch", json!({ "commands": [
+            { "command": "box", "params": { "size": [100, 60, 10], "center": [0, 0, 5] } },
+            { "command": "box", "params": { "size": [10, 30, 6], "center": [-35, 0, 7], "cut": true } },
+            { "command": "box", "params": { "size": [10, 30, 6], "center": [35, 0, 7], "cut": true } },
+        ] }));
+        ai.ok("create_sketch", json!({ "plane": "top", "entities": [
+            { "type": "line", "from": [-20, -10], "to": [20, -10] }, { "type": "line", "from": [20, -10], "to": [16, -30] },
+            { "type": "line", "from": [16, -30], "to": [-16, -30] }, { "type": "line", "from": [-16, -30], "to": [-20, -10] },
+        ], "name": "Wedge" }));
+        ai.ok("extrude", json!({ "sketch": "Wedge", "depth": 20, "depth2": 20 }));
+        let v = cut(&mut ai, json!({
+            "machine": { "post": "Fanuc", "rotary": "Ac", "tcp": true, "max_rpm": 12000 },
+            "setup": { "type": "mill", "up": "z", "stock": { "block": [2, 2, 2, 2, 0, 1] }, "origin": { "x": 0, "y": 0 } },
+            "operations": [
+                { "type": "Area Clearance", "tool": { "kind": "EndMill", "diameter": 10, "length": 45, "flute": 30 }, "leave_floor": 0, "depth": 20.0 },
+                { "type": "Swarf Mill", "tool": { "kind": "EndMill", "diameter": 10 }, "faces": [[18, 0, 20], [-18, 0, 20]] },
+                { "type": "Slot Mill", "tool": { "kind": "EndMill", "diameter": 6 }, "faces": [[-35, 0, 4]], "pattern": "Adaptive", "step_down": 6, "again": true, "corner_feed": 60, "copies": { "Mirror": { "y": false, "at": 0, "alone": false } } },
+            ],
+        }));
+        println!("{v:#}");
+        assert_eq!((v["may_be_written"].clone(), v["toolpaths"].as_array().unwrap().len()), (json!(true), 3), "{v}");
+        if let Ok(d) = std::env::var("MENDY_KEEP") { ai.ok("save_document", json!({ "path": format!("{d}/LEAN.mcpart"), "overwrite": true })); }
+        let p = written(&mut ai);
+        assert!(p.contains("G43.4") && p.contains(" C"), "{}", &p[..2000]);
+        // Kept, and read again as they were.
+        let c = ai.ok("cam", json!({ "generate": false }));
+        assert_eq!(c["setups"][0]["operations"][2]["type"], json!("Slot Mill"), "{c}");
+    }
+
+    /// Each operation takes what those before it left, in the usual order; the
+    /// tool stays out of a sketch, and does a hole at two places.
+    #[test]
+    fn cam_goes_on_with_what_is_left() {
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        ai.ok("batch", json!({ "commands": [
+            { "command": "box", "params": { "size": [80, 50, 20], "center": [0, 0, 10] } },
+            { "command": "box", "params": { "size": [40, 30, 8], "center": [-10, 0, 16], "cut": true } },
+            { "command": "cylinder", "params": { "diameter": 12, "height": 20, "base": [30, -15, 0], "axis": "z", "cut": true } },
+            { "command": "cylinder", "params": { "diameter": 12, "height": 20, "base": [30, 15, 0], "axis": "z", "cut": true } },
+        ] }));
+        ai.ok("create_sketch", json!({ "plane": "front", "entities": [{ "type": "rectangle", "corner": [-60, -40], "width": 40, "height": 80 }], "name": "Keep Out" }));
+        let done = |ai: &mut Ai, a: Value| {
+            let mut v = ai.ok("cam", a);
+            for _ in 0..60 {
+                if v["running"].is_null() { break; }
+                v = ai.ok("cam_results", json!({}));
+            }
+            v
+        };
+        let v = done(&mut ai, json!({
+            "machine": { "post": "Haas", "max_rpm": 12000 },
+            "setup": { "type": "mill", "up": "z", "stock": { "block": [2, 2, 2, 2, 0, 1] } },
+            "operations": [
+                { "type": "Contour", "tool": { "kind": "EndMill", "diameter": 8 }, "name": "Outline", "wear": true, "spring": 1 },
+                { "type": "Helical Bore", "tool": { "kind": "EndMill", "diameter": 8 }, "faces": [[36, -15, 10]], "copies": { "Linear": { "count": [1, 2], "step": [0, 30] } }, "name": "Holes" },
+                { "type": "Pocket", "tool": { "kind": "EndMill", "diameter": 4 }, "name": "Corners" },
+                { "type": "Area Clearance", "tool": { "kind": "EndMill", "diameter": 8 }, "depth": 8, "leave": 0, "leave_floor": 0, "name": "Rough" },
+                { "type": "Pocket", "tool": { "kind": "EndMill", "diameter": 4 }, "name": "Once more" },
+                { "type": "Face Mill", "tool": { "kind": "EndMill", "diameter": 8 }, "name": "Top" },
+            ],
+            "sort": true,
+        }));
+        println!("{v:#}");
+        assert_eq!(v["may_be_written"], json!(true), "{v}");
+        let names: Vec<&str> = v["toolpaths"].as_array().unwrap().iter().map(|t| t["operation"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Top", "Rough", "Corners", "Holes", "Outline"], "{v}");
+        assert!(v.to_string().contains("leaves nothing for this one"), "{v}");
+        let min = |v: &Value, n: &str| v["toolpaths"].as_array().unwrap().iter().find(|t| t["operation"] == n).unwrap()["minutes"].as_f64().unwrap();
+        let some = min(&v, "Corners");
+        let p = written(&mut ai);
+        assert!(p.contains("G41 D") && p.contains("G40"), "{}", &p[..2000]);
+        let all = done(&mut ai, json!({ "operations": [{ "name": "Corners", "again": true }] }));
+        assert!(some < 0.6 * min(&all, "Corners"), "{some} of {}", min(&all, "Corners"));
+        // Less of it, for it stays out of the sketch.
+        let part = done(&mut ai, json!({ "operations": [{ "name": "Corners", "avoid": "Keep Out" }] }));
+        assert!(min(&part, "Corners") < 0.8 * min(&all, "Corners"), "{part}");
+        let r = ai.fails("cam", json!({ "operations": [{ "name": "Corners", "avoid": "Nothing" }] }));
+        assert!(r.contains("no sketch"));
     }
 
     /// Two setups: the first in clamps, the second turned over in a vise, going

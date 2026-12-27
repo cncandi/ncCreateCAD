@@ -3,6 +3,7 @@
 //! material, and what is left over.
 
 use crate::path::{For, How, Path, bent};
+use crate::round::Roll;
 use crate::shape::{Cutter, Shape};
 use crate::{Block, Job, many, n};
 use glam::{DVec2, DVec3};
@@ -13,6 +14,8 @@ use mendy_document::cam::{OpKind, SetupKind, ToolKind};
 pub struct Bit {
     pub from: DVec3,
     pub to: DVec3,
+    /// Which way the tool goes up, at both ends.
+    pub up: [DVec3; 2],
     pub why: For,
     pub feed: f64,
     /// Which of the paths, and which of its steps.
@@ -26,15 +29,20 @@ pub fn bits(paths: &[Path]) -> Vec<Bit> {
     for (i, p) in paths.iter().enumerate() {
         // (Where it comes from is not known: the first move is only a place.)
         let mut at: Option<DVec3> = None;
-        let first = p.steps.iter().map(|s| match s {
-            crate::path::Step::Go(m) => m.to,
-            crate::path::Step::Hole(h) => h.at.extend(h.from.max(0.0)),
-        }).next().unwrap_or_default();
-        let mut steps = p.steps.iter().enumerate().flat_map(|(k, s)| std::iter::repeat_n(k as u32, if let crate::path::Step::Hole(h) = s { crate::path::drilled(h, 0.0).len() } else { 1 }));
+        let mut up = DVec3::Z;
+        let first = p.steps.iter().find_map(|s| match s {
+            crate::path::Step::Go(m) => Some(m.to),
+            crate::path::Step::Hole(h) => Some(h.at.extend(h.from.max(0.0))),
+            crate::path::Step::Wear(_) => None,
+        }).unwrap_or_default();
+        let mut steps = p.steps.iter().enumerate().flat_map(|(k, s)| std::iter::repeat_n(k as u32, match s { crate::path::Step::Hole(h) => crate::path::drilled(h, 0.0).len(), crate::path::Step::Go(_) => 1, crate::path::Step::Wear(_) => 0 }));
         for (from, m) in p.moves(first) {
             let step = steps.next().unwrap_or(0);
             let from = at.unwrap_or(from);
-            let mut push = |from: DVec3, to: DVec3| out.push(Bit { from, to, why: m.why, feed: m.feed, path: i as u32, step });
+            let was = up;
+            up = if let How::Lean(a) = m.how { a } else { DVec3::Z };
+            let ups = [if at.is_none() { up } else { was }, up];
+            let mut push = |from: DVec3, to: DVec3| out.push(Bit { from, to, up: ups, why: m.why, feed: m.feed, path: i as u32, step });
             if let How::Arc { center, cw } = m.how {
                 let mut a = from;
                 for b in bent(from, m.to, center, cw, 0.004) {
@@ -50,12 +58,17 @@ pub fn bits(paths: &[Path]) -> Vec<Bit> {
     out
 }
 
+/// How long a piece of a way truly is.
+pub fn long(roll: &Option<Roll>, b: &Bit) -> f64 {
+    roll.map_or(b.from.distance(b.to), |r| r.long(b.from, b.to))
+}
+
 /// Minutes each path takes.
 pub fn minutes(job: &Job, paths: &[Path], bits: &[Bit]) -> Vec<f64> {
     let rapid = job.cam.machine.rapid.max(1.0);
     let mut v = vec![0.0; paths.len()];
     for b in bits {
-        v[b.path as usize] += b.from.distance(b.to) / if b.why == For::Rapid || b.feed <= 0.0 { rapid } else { b.feed.min(job.cam.machine.max_feed.max(1.0)) };
+        v[b.path as usize] += long(&job.roll, b) / if b.why == For::Rapid || b.feed <= 0.0 { rapid } else { b.feed.min(job.cam.machine.max_feed.max(1.0)) };
     }
     for (p, v) in paths.iter().zip(&mut v) {
         *v += p.steps.iter().map(|s| if let crate::path::Step::Hole(h) = s { h.dwell / 60.0 } else { 0.0 }).sum::<f64>();
@@ -66,7 +79,15 @@ pub fn minutes(job: &Job, paths: &[Path], bits: &[Bit]) -> Vec<f64> {
 /// The stock as heights over a grid; or as radii along a bar.
 #[derive(Clone)]
 pub enum Left {
-    Mill { lo: DVec2, cell: f64, n: [usize; 2], z: Vec<f32>, bottom: f32 },
+    Mill {
+        lo: DVec2,
+        cell: f64,
+        n: [usize; 2],
+        z: Vec<f32>,
+        bottom: f32,
+        /// It turns about an axis, and is laid out flat.
+        roll: Option<Roll>,
+    },
     Bar { lo: f64, cell: f64, out: Vec<f32>, inn: Vec<f32> },
 }
 
@@ -75,12 +96,14 @@ const NONE: f32 = f32::NEG_INFINITY;
 impl Left {
     pub fn new(job: &Job, fine: usize) -> Left {
         let whole = Left::whole(job, fine);
-        let Some((was, f)) = &job.before else { return whole };
+        let Some(before) = &job.before else { return whole };
         // What there is of each column, seen from above; whatever is free
         // under it is taken for full.
-        let to = |p: DVec3| f.to(p);
+        let to = |p: DVec3| before.now.back(p);
+        let was = &before.left;
+        let to = |p: DVec3| before.was.to(to(p));
         match whole {
-            Left::Mill { lo, cell, n, mut z, bottom } => {
+            Left::Mill { lo, cell, n, mut z, bottom, roll } => {
                 let (high, low) = (job.block.hi.z, job.block.lo.z);
                 let step = (cell / 2.0).clamp(0.05, 0.5);
                 let k = ((high - low) / step).ceil() as usize;
@@ -107,7 +130,7 @@ impl Left {
                     free as f32
                 }).collect::<Vec<f32>>());
                 z = rows.concat();
-                Left::Mill { lo, cell, n, z, bottom }
+                Left::Mill { lo, cell, n, z, bottom, roll }
             }
             Left::Bar { lo, cell, out, inn } => {
                 // As thick as it is anywhere around.
@@ -124,7 +147,7 @@ impl Left {
     /// Is there material?
     fn holds(&self, p: DVec3) -> bool {
         match self {
-            Left::Mill { lo, cell, n, z, bottom } => {
+            Left::Mill { lo, cell, n, z, bottom, .. } => {
                 let q = ((p.truncate() - *lo) / *cell).round();
                 if q.x < 0.0 || q.y < 0.0 || q.x as usize >= n[0] || q.y as usize >= n[1] {
                     return false;
@@ -147,30 +170,8 @@ impl Left {
     pub fn top(&self) -> f64 {
         match self {
             Left::Mill { z, bottom, .. } => z.iter().copied().fold(*bottom, f32::max) as f64,
-            Left::Bar { lo, cell, out, .. } => *lo + *cell * out.len() as f64,
+            Left::Bar { lo, cell, out, inn } => *lo + *cell * (0..out.len()).rev().find(|i| out[*i] > inn[*i] + 1e-3).map_or(0, |i| i + 1) as f64,
         }
-    }
-
-    /// Where it is higher than that.
-    pub fn higher(&self, than: f64) -> crate::area::Area {
-        let Left::Mill { lo, cell, n, z, .. } = self else { return Default::default() };
-        let mut l = vec![];
-        for y in 0..n[1] {
-            let mut x = 0;
-            while x < n[0] {
-                let from = x;
-                while x < n[0] && z[y * n[0] + x] as f64 > than {
-                    x += 1;
-                }
-                if x > from {
-                    let (a, b) = (*lo + (DVec2::new(from as f64, y as f64) - 0.5) * *cell, *lo + (DVec2::new(x as f64, y as f64) + DVec2::new(-0.5, 0.5)) * *cell);
-                    l.push(vec![a, DVec2::new(b.x, a.y), b, DVec2::new(a.x, b.y)]);
-                }
-                x += 1;
-            }
-        }
-        // (Rows that touch become one.)
-        crate::area::Area::joined(&l).grow(*cell * 0.05)
     }
 
     /// The block as it was at first.
@@ -189,7 +190,112 @@ impl Left {
         let n = [(size.x / cell).ceil() as usize + 1, (size.y / cell).ceil() as usize + 1];
         let lo = b.lo.truncate();
         let z = (0..n[0] * n[1]).map(|i| if within(b, lo + DVec2::new((i % n[0]) as f64, (i / n[0]) as f64) * cell) { b.hi.z as f32 } else { NONE }).collect();
-        Left::Mill { lo, cell, n, z, bottom: b.lo.z as f32 }
+        Left::Mill { lo, cell, n, z, bottom: b.lo.z as f32, roll: job.roll }
+    }
+
+    /// Take away what a tool goes through on a piece of its way.
+    pub fn take(&mut self, b: &Bit, c: &Cutter, lathe: Option<(ToolKind, f64)>) -> f64 {
+        let round = matches!(self, Left::Mill { roll: Some(_), .. });
+        if round || b.up != [DVec3::Z; 2] { self.swung(b, c) } else { self.cut(b.from, b.to, c, lathe) }
+    }
+
+    /// By a tool that leans, or over a part that turns: what stands under it,
+    /// seen along each column, is gone up to its top. What it cuts from beneath
+    /// something else is not shown.
+    fn swung(&mut self, b: &Bit, c: &Cutter) -> f64 {
+        let Left::Mill { lo, cell, n, z, bottom, roll } = self else { return 0.0 };
+        let (lo, cell, n, bottom, roll) = (*lo, *cell, *n, *bottom, *roll);
+        let highest = z.iter().step_by((z.len() / 4000).max(1)).copied().fold(bottom, f32::max) as f64 + 2.0;
+        let way = roll.map_or(b.from.distance(b.to), |r| r.long(b.from, b.to));
+        let turn = b.up[0].angle_between(b.up[1]) * 30.0;
+        let m = ((way.max(turn) / (cell * 0.6).max(c.r * 0.1)).ceil() as usize).clamp(1, 100_000);
+        // At each place its end, the way it leans, and the columns it may be in.
+        let at = |v: f64, lo: f64| ((v - lo) / cell).ceil().max(0.0) as usize;
+        let end = |v: f64, lo: f64, n: usize| (((v - lo) / cell).floor() + 1.0).clamp(0.0, n as f64) as usize;
+        let mut places: Vec<(DVec3, DVec3, [usize; 4])> = vec![];
+        // (Where it begins the piece before it ended.)
+        for i in (b.step > 0) as usize..=m {
+            let t = i as f64 / m as f64;
+            let p = b.from.lerp(b.to, t);
+            if p.z > highest {
+                continue;
+            }
+            // (About its end, and along it to the top.)
+            let (tip, up, low, high);
+            match roll {
+                Some(r) => {
+                    (tip, up) = (r.back(p), r.up(p.y));
+                    let h = p.z + r.zero;
+                    // As far round as its end still reaches material: past that
+                    // it is beside the tool, or above all that is left.
+                    let a = if h > 1e-3 { (c.r / h).atan().min((h / (highest + r.zero)).clamp(-1.0, 1.0).acos()) } else { std::f64::consts::PI } * r.r + cell;
+                    (low, high) = (p.truncate() - DVec2::new(c.r, a), p.truncate() + DVec2::new(c.r, a));
+                }
+                None => {
+                    (tip, up) = (p, b.up[0].lerp(b.up[1], t).normalize_or(DVec3::Z));
+                    let far = up.truncate() / up.z.max(0.02) * (highest - p.z).max(0.0);
+                    let e = p.truncate() + far;
+                    let more = DVec2::splat(c.r);
+                    (low, high) = (p.truncate().min(e) - more, p.truncate().max(e) + more);
+                }
+            }
+            let turns = roll.map_or(0, |_| 1i32);
+            for k in -turns..=turns {
+                let by = DVec2::Y * k as f64 * roll.map_or(0.0, |r| r.turn());
+                let (low, high) = (low + by, high + by);
+                let r = [at(low.x, lo.x), end(high.x, lo.x, n[0]), at(low.y, lo.y), end(high.y, lo.y, n[1])];
+                if r[0] < r[1] && r[2] < r[3] {
+                    places.push((tip, up, r));
+                }
+            }
+        }
+        let zero = roll.map_or(0.0, |r| r.zero);
+        // Row by row, each on its own.
+        let row = |(y, z): (usize, &mut [f32])| -> f64 {
+            let yy = lo.y + y as f64 * cell;
+            let d = roll.map_or(DVec3::Z, |r| r.up(yy));
+            let mut hit = 0f64;
+            for (tip, up, r) in places.iter().filter(|p| (p.2[2]..p.2[3]).contains(&y)) {
+                for (x, h) in z.iter_mut().enumerate().take(r[1]).skip(r[0]) {
+                    if *h == NONE || *h <= bottom {
+                        continue;
+                    }
+                    let xx = lo.x + x as f64 * cell;
+                    let o = if roll.is_some() { DVec3::X * xx } else { DVec3::new(xx, yy, 0.0) };
+                    let Some((from, to)) = crate::tilt::span(c, *tip, *up, o, d) else { continue };
+                    let (from, to) = (from - zero, to - zero);
+                    let now = *h as f64;
+                    if from < now && now <= to + 0.02 && to > bottom as f64 {
+                        hit = hit.max(now - from);
+                        *h = (from as f32).max(bottom);
+                    }
+                }
+            }
+            hit
+        };
+        let (y0, y1) = places.iter().fold((usize::MAX, 0), |s, p| (s.0.min(p.2[2]), s.1.max(p.2[3])));
+        if y0 >= y1 {
+            return 0.0;
+        }
+        let z = &mut z[y0 * n[0]..y1 * n[0]];
+        #[cfg(not(target_arch = "wasm32"))]
+        if places.iter().map(|p| (p.2[1] - p.2[0]) * (p.2[3] - p.2[2])).sum::<usize>() > 4000 {
+            use rayon::prelude::*;
+            return z.par_chunks_mut(n[0]).enumerate().with_min_len(4).map(|(y, z)| row((y + y0, z))).reduce(|| 0.0, f64::max);
+        }
+        z.chunks_mut(n[0]).enumerate().map(|(y, z)| row((y + y0, z))).fold(0.0, f64::max)
+    }
+
+    /// Is there material at a place, given as the part truly stands?
+    fn stands_at(&self, p: DVec3) -> Option<f64> {
+        let Left::Mill { lo, cell, n, z, bottom, roll } = self else { return None };
+        let p = roll.map_or(p, |r| r.to(p));
+        let q = ((p.truncate() - *lo) / *cell).round();
+        if q.x < 0.0 || q.y < 0.0 || q.x as usize >= n[0] || q.y as usize >= n[1] {
+            return None;
+        }
+        let h = z[q.y as usize * n[0] + q.x as usize];
+        (h > *bottom && h as f64 > p.z + 0.05).then_some(h as f64 - p.z)
     }
 
     /// Take away what a tool goes through. How deep a rapid went into it.
@@ -278,8 +384,95 @@ impl Left {
         hit
     }
 
+    pub fn cell(&self) -> f64 {
+        match self { Left::Mill { cell, .. } | Left::Bar { cell, .. } => *cell }
+    }
+
+    /// Of a bar: the furthest from the chuck, over a height, that it is still
+    /// thicker than that.
+    pub fn thicker(&self, r: f64, over: f64) -> Option<f64> {
+        let Left::Bar { lo, cell, out, inn } = self else { return None };
+        (0..out.len()).rev().map(|i| (i, lo + (i as f64 + 0.5) * cell)).take_while(|x| x.1 > over).find(|x| out[x.0] > inn[x.0] && out[x.0] as f64 > r).map(|x| x.1)
+    }
+
+    /// Is its hole narrower than that somewhere over a height?
+    pub fn closer(&self, r: f64, over: f64) -> bool {
+        let Left::Bar { lo, cell, out, inn } = self else { return false };
+        (0..out.len()).rev().take_while(|i| lo + (*i as f64 + 0.5) * cell > over).any(|i| out[i] > inn[i] && (inn[i] as f64) < r)
+    }
+
+    /// How much of its length stands further than that over a line (z, r) that
+    /// goes toward the chuck.
+    pub fn over_line(&self, line: &[DVec2], most: f64) -> f64 {
+        let Left::Bar { lo, cell, out, inn } = self else { return 0.0 };
+        let (mut all, mut some) = (0.0, 0.0);
+        for i in 0..out.len() {
+            let z = lo + (i as f64 + 0.5) * cell;
+            if let Some(w) = line.windows(2).find(|w| w[0].x >= z && w[1].x <= z && w[0].x > w[1].x) {
+                all += 1.0;
+                let r = w[0].y + (w[1].y - w[0].y) * (w[0].x - z) / (w[0].x - w[1].x);
+                some += f64::from(out[i] > inn[i] && out[i] as f64 > r + most);
+            }
+        }
+        if all > 0.0 { some / all } else { 0.0 }
+    }
+
+    /// Where it is higher than that, of an area: the cells whose middles are
+    /// in it.
+    pub fn within(&self, a: &crate::area::Area, than: f64) -> crate::area::Area {
+        let Left::Mill { lo, cell, n, z, .. } = self else { return Default::default() };
+        let Some((from, to)) = a.bounds() else { return Default::default() };
+        let loops: Vec<Vec<DVec2>> = a.loops().collect();
+        let row = |y: f64| (((y - lo.y) / cell).max(0.0) as usize).min(n[1]);
+        // The edges by the rows they cross.
+        let (y0, y1) = (row(from.y), (row(to.y) + 2).min(n[1]));
+        let mut cross: Vec<Vec<f64>> = vec![vec![]; y1.saturating_sub(y0)];
+        for l in &loops {
+            for i in 0..l.len() {
+                let (p, q) = (l[i], l[(i + 1) % l.len()]);
+                for y in row(p.y.min(q.y)).max(y0)..(row(p.y.max(q.y)) + 2).min(y1) {
+                    let h = lo.y + y as f64 * cell + 1.7e-9;
+                    if (p.y > h) != (q.y > h) {
+                        cross[y - y0].push(p.x + (h - p.y) / (q.y - p.y) * (q.x - p.x));
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        for (k, mut x) in cross.into_iter().enumerate() {
+            let y = y0 + k;
+            x.sort_by(f64::total_cmp);
+            for s in x.chunks_exact(2) {
+                let (mut i, end) = ((((s[0] - lo.x) / cell).ceil().max(0.0) as usize), ((s[1] - lo.x) / cell).floor());
+                if end < 0.0 {
+                    continue;
+                }
+                let end = (end as usize + 1).min(n[0]);
+                while i < end {
+                    let from = i;
+                    while i < end && z[y * n[0] + i] as f64 > than {
+                        i += 1;
+                    }
+                    if i > from {
+                        let (a, b) = (*lo + (DVec2::new(from as f64, y as f64) - 0.5) * *cell, *lo + (DVec2::new(i as f64, y as f64) + DVec2::new(-0.5, 0.5)) * *cell);
+                        out.push(vec![a, DVec2::new(b.x, a.y), b, DVec2::new(a.x, b.y)]);
+                    }
+                    i += 1;
+                }
+            }
+        }
+        if out.is_empty() { Default::default() } else { crate::area::Area::joined(&out).grow(*cell * 0.05) }
+    }
+
+    /// The highest within reach of an area.
+    pub fn over_area(&self, a: &crate::area::Area, r: f64) -> f64 {
+        let Left::Mill { lo, cell, n, z, bottom, .. } = self else { return f64::MIN };
+        let rim = a.grow(r).rim();
+        many(n[1], |y| (0..n[0]).filter(|x| rim.has(*lo + DVec2::new(*x as f64, y as f64) * *cell)).map(|x| z[y * n[0] + x]).fold(*bottom, f32::max)).into_iter().fold(*bottom, f32::max) as f64
+    }
+
     /// The highest under a disc.
-    fn high(&self, p: DVec2, r: f64) -> f64 {
+    pub(crate) fn high(&self, p: DVec2, r: f64) -> f64 {
         let Left::Mill { lo, cell, n, z, .. } = self else { return f64::MIN };
         let a = ((p - r - *lo) / *cell).ceil().max(DVec2::ZERO);
         let b = ((p + r - *lo) / *cell).floor();
@@ -303,7 +496,7 @@ impl Left {
     pub fn skin(&self, over: Option<&[f32]>) -> Skin {
         let mut s = Skin::default();
         match self {
-            Left::Mill { lo, cell, n, z, bottom } => {
+            Left::Mill { lo, cell, n, z, bottom, .. } => {
                 let gone = |i: usize| z[i] <= *bottom + 1e-4;
                 let mut id = vec![u32::MAX; z.len()];
                 let at = |i: usize, h: f32| DVec3::new(lo.x + (i % n[0]) as f64 * cell, lo.y + (i / n[0]) as f64 * cell, h as f64);
@@ -390,7 +583,7 @@ impl Left {
     /// How much stands over the part, by cell.
     pub fn over(&self, part: &Shape) -> Vec<f32> {
         match self {
-            Left::Mill { lo, cell, n, z, bottom } => many(n[1], |y| (0..n[0]).map(|x| {
+            Left::Mill { lo, cell, n, z, bottom, .. } => many(n[1], |y| (0..n[0]).map(|x| {
                 let h = z[y * n[0] + x];
                 let top = part.top(*lo + DVec2::new(x as f64, y as f64) * *cell).map_or(*bottom, |t| t as f32);
                 if h == NONE { 0.0 } else { h.max(*bottom) - top.max(*bottom) }
@@ -470,14 +663,15 @@ pub fn advance(job: &Job, paths: &[Path], bits: &[Bit], left: &mut Left, from: u
     let c: Vec<_> = paths.iter().map(|p| cutter(job, p)).collect();
     for b in &bits[from.min(bits.len())..to.min(bits.len())] {
         let (c, l) = &c[b.path as usize];
-        left.cut(b.from, b.to, c, *l);
+        left.take(b, c, *l);
     }
 }
 
 /// The first part (0 to 1) of one more piece.
 pub fn begin(job: &Job, paths: &[Path], b: &Bit, left: &mut Left, part: f64) {
     let (c, l) = cutter(job, &paths[b.path as usize]);
-    left.cut(b.from, b.from.lerp(b.to, part.clamp(0.0, 1.0)), &c, l);
+    let part = part.clamp(0.0, 1.0);
+    left.take(&Bit { to: b.from.lerp(b.to, part), up: [b.up[0], b.up[0].lerp(b.up[1], part).normalize_or(DVec3::Z)], ..*b }, &c, l);
 }
 
 /// Straight ways down are divided where the stock begins, which is only known
@@ -493,7 +687,7 @@ fn down(job: &Job, paths: &mut [Path], mut left: Left, tell: crate::Tell) -> Opt
             return None;
         }
         let k = b.path as usize;
-        let falls = b.from.z - b.to.z > 0.6 && b.from.truncate().distance(b.to.truncate()) < 1e-6;
+        let falls = b.up == [DVec3::Z; 2] && b.from.z - b.to.z > 0.6 && b.from.truncate().distance(b.to.truncate()) < 1e-6;
         if falls && matches!(paths[k].steps[b.step as usize], Step::Go(_)) && matches!(b.why, For::Rapid | For::Plunge) {
             let h = left.high(b.from.truncate(), c[k].0.r + cell).max(job.block.lo.z);
             let z = (h + 0.5).min(b.from.z);
@@ -502,7 +696,7 @@ fn down(job: &Job, paths: &mut [Path], mut left: Left, tell: crate::Tell) -> Opt
                 at[k].push((b.step, z.max(b.to.z + 0.5)));
             }
         }
-        left.cut(b.from, b.to, &c[k].0, c[k].1);
+        left.take(b, &c[k].0, c[k].1);
     }
     for (p, at) in paths.iter_mut().zip(at) {
         let plunge = p.steps.iter().filter_map(|s| match s { Step::Go(m) if m.why == For::Plunge => Some(m.feed), _ => None }).next();
@@ -514,6 +708,33 @@ fn down(job: &Job, paths: &mut [Path], mut left: Left, tell: crate::Tell) -> Opt
         }
     }
     Some(())
+}
+
+/// How deep a tool goes into the part where it leans or the part turns, held
+/// against points of its skin.
+fn truly(job: &Job, p: &Path, bits: &[Bit], k: usize, cut: &Cutter, slack: f64) -> Option<(usize, f64, DVec3)> {
+    let cloud = job.cloud();
+    let t = job.cam.tool(p.tool)?;
+    let mine: Vec<&Bit> = bits.iter().filter(|b| b.path == k as u32).collect();
+    let slack = slack.max(if p.kind == OpKind::Drill { 0.12 } else { 0.0 }) + 0.02;
+    let found = many(mine.len(), |i| {
+        let b = mine[i];
+        let m = (long(&job.roll, b) / 0.5).ceil().clamp(1.0, 5000.0) as usize;
+        let mut worst: Option<(f64, DVec3)> = None;
+        for j in 1..=m {
+            let s = j as f64 / m as f64;
+            let q = b.from.lerp(b.to, s);
+            let (tip, up) = job.roll.map_or((q, b.up[0].lerp(b.up[1], s).normalize_or(DVec3::Z)), |r| (r.back(q), r.up(q.y)));
+            let long = t.flute.max(1.0);
+            let deep = cloud.deep(cut, tip, up, long);
+            let deep = if deep > slack { deep } else { cloud.stem(t, tip, up, -slack).map_or(0.0, |s| s.1) };
+            if deep > 0.0 && worst.is_none_or(|w| deep > w.0) {
+                worst = Some((deep, q));
+            }
+        }
+        worst
+    });
+    found.into_iter().flatten().max_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, at)| (k, d, at))
 }
 
 /// Try the paths out. What they do on their straight ways down may be put
@@ -541,6 +762,7 @@ pub fn run(job: &Job, paths: &mut [Path], fine: usize, tell: crate::Tell) -> Opt
     let stems: Vec<_> = paths.iter().map(|p| crate::hold::Stem::of(&job.cam.tool(p.tool).cloned().unwrap_or_default())).collect();
     let highest = job.holds.iter().map(|h| h.hi).fold(f64::MIN, f64::max);
     let mut cuts = vec![0f64; paths.len()];
+    let mut last_ring = None;
     for (i, b) in bits.iter().enumerate() {
         if i > 0 && i % apart == 0 {
             marks.push((i, left.clone()));
@@ -551,10 +773,16 @@ pub fn run(job: &Job, paths: &mut [Path], fine: usize, tell: crate::Tell) -> Opt
         let k = b.path as usize;
         let t = job.cam.tool(paths[k].tool)?;
         let (cut, l) = &c[k];
-        let hit = left.cut(b.from, b.to, cut, *l);
+        let hit = left.take(b, cut, *l);
+        let swings = job.roll.is_some() || b.up != [DVec3::Z; 2];
         cuts[k] = cuts[k].max(hit);
         // Against what holds it.
-        if !lathe && b.from.z.min(b.to.z) < highest {
+        if b.up != [DVec3::Z; 2] && !job.holds.is_empty() {
+            let m = (b.from.distance(b.to) / 1.0).ceil().max(1.0) as usize;
+            if let Some((p, (s, what))) = (0..=m).map(|j| j as f64 / m as f64).find_map(|t| { let p = b.from.lerp(b.to, t); Some((p, stems[k].leaning(&job.holds, p, b.up[0].lerp(b.up[1], t).normalize_or(DVec3::Z))?)) }) {
+                add(k, p, format!("The {what} of tool {} runs into {} as it leans.", t.number, s.name), true, &mut found);
+            }
+        } else if !lathe && b.from.z.min(b.to.z) < highest {
             let m = (b.from.distance(b.to) / 0.5).ceil().max(1.0) as usize;
             if let Some((p, (s, what))) = (0..=m).map(|j| b.from.lerp(b.to, j as f64 / m as f64)).find_map(|p| Some((p, stems[k].hits(&job.holds, p, -0.01)?))) {
                 add(k, p, if what == "tool" { format!("Tool {} runs into {}.", t.number, s.name) } else { format!("The {what} of tool {} runs into {}.", t.number, s.name) }, true, &mut found);
@@ -566,7 +794,16 @@ pub fn run(job: &Job, paths: &mut [Path], fine: usize, tell: crate::Tell) -> Opt
         if b.why == For::Rapid && hit > 0.05 {
             add(k, b.to, format!("A rapid goes through material, {} mm deep.{}", n((hit * 100.0).round() / 100.0), if lathe { "" } else { " Clear it away first, or give the setup more height." }), true, &mut found);
         }
-        if !lathe && !matches!(paths[k].kind, OpKind::ThreadMill) {
+        if swings {
+            // Its shank and holder, at places about them.
+            if last_ring.is_none_or(|p: DVec3| p.distance_squared(b.to) > 0.25) {
+                last_ring = Some(b.to);
+                let (tip, up) = job.roll.map_or((b.to, b.up[1]), |r| (r.back(b.to), r.up(b.to.y)));
+                if let Some((deep, what)) = crate::tilt::ring(t, tip, up).into_iter().find_map(|(p, what)| Some((left.stands_at(p)?, what))) {
+                    add(k, b.to, format!("The {what} of tool {} runs into material, {} mm deep. Use a longer tool, or clear more around it.", t.number, n((deep * 100.0).round() / 100.0)), true, &mut found);
+                }
+            }
+        } else if !lathe && !matches!(paths[k].kind, OpKind::ThreadMill) {
             // Its shank, where that is thicker, and its holder.
             for (r, up, what) in [(t.shank / 2.0, t.flute, "shank"), (t.holder / 2.0, t.length, "holder")] {
                 if what == "shank" && t.shank <= t.diameter + 1e-6 || b.to.z.min(b.from.z) + up >= job.block.hi.z {
@@ -611,7 +848,7 @@ pub fn run(job: &Job, paths: &mut [Path], fine: usize, tell: crate::Tell) -> Opt
             let (cut, _) = c[k];
             let more = match p.kind {
                 // What these do is meant to go into it.
-                OpKind::Engrave | OpKind::VCarve | OpKind::Chamfer => return None,
+                OpKind::Engrave | OpKind::VCarve | OpKind::Chamfer | OpKind::Project => return None,
                 OpKind::ThreadMill => slack + 2.0 * job.cam.tool(p.tool).map_or(1.0, |t| t.pitch.max(0.5)),
                 OpKind::Drill => {
                     match job.cam.tool(p.tool).map(|t| (t.kind, t.pitch)) {
@@ -625,6 +862,9 @@ pub fn run(job: &Job, paths: &mut [Path], fine: usize, tell: crate::Tell) -> Opt
             };
             if cut.r <= more {
                 return None;
+            }
+            if job.roll.is_some() || p.leans() {
+                return truly(job, p, &bits, k, &c[k].0, more.max(slack));
             }
             // (Let in a little: a wall beside it is not in it.)
             let cut = cut.within(more);

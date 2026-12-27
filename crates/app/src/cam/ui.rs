@@ -7,7 +7,7 @@ use crate::icons::{Badge, Icon, icon_button};
 use crate::state::Cad;
 use crate::ui::{combo, group_opt, num_field, pm_header, sel_box, tree_row};
 use bevy_egui::egui::{self, Color32, Rect, Stroke, pos2, vec2};
-use mendy_document::cam::{Coolant, Entry, HoldKind, Op, OpKind, Pattern, Post, Rotary, SetupKind, Side, Stock, Stuff, ToolKind};
+use mendy_document::cam::{Coolant, Copies, Entry, HoldKind, Op, OpKind, Pattern, Post, Rotary, SetupKind, Side, Stock, Stuff, ToolKind};
 use mendy_document::simulation::Toward;
 
 const RED: Color32 = Color32::from_rgb(170, 20, 20);
@@ -38,6 +38,13 @@ fn picture(p: &egui::Painter, r: Rect, k: OpKind) {
         OpKind::Scallop => { dome(); for k in [0.4f32, 0.7, 1.0] { curve(&move |t| { let a = t * std::f32::consts::PI; (0.5 - 0.42 * k * a.cos(), 0.9 - 0.6 * k * a.sin()) }); } }
         OpKind::Radial => for i in 0..8 { let a = i as f32 / 8.0 * std::f32::consts::TAU; line(&[(0.5 + 0.12 * a.cos(), 0.5 + 0.12 * a.sin()), (0.5 + 0.45 * a.cos(), 0.5 + 0.45 * a.sin())]); },
         OpKind::Spiral => curve(&|t| { let a = t * 15.0; (0.5 + 0.45 * t * a.cos(), 0.5 + 0.45 * t * a.sin()) }),
+        OpKind::HelixBore => { box_((0.05, 0.05), (0.95, 0.95)); p.circle(at(0.5, 0.5), r.width() * 0.36, Color32::WHITE, edge); curve(&|t| { let a = t * 13.5; let k = 0.12 + 0.16 * t; (0.5 + k * a.cos(), 0.5 + k * a.sin()) }); }
+        OpKind::FlatArea => { p.add(egui::Shape::convex_polygon(vec![at(0.02, 0.95), at(0.02, 0.7), at(0.98, 0.7), at(0.98, 0.95)], grey, edge)); box_((0.32, 0.4), (0.68, 0.7)); line(&[(0.02, 0.62), (0.26, 0.62)]); line(&[(0.74, 0.62), (0.98, 0.62)]); line(&[(0.32, 0.32), (0.68, 0.32)]); }
+        OpKind::Pencil => { p.add(egui::Shape::line(vec![at(0.05, 0.1), at(0.05, 0.95), at(0.95, 0.95)], edge)); p.circle(at(0.29, 0.71), r.width() * 0.24, grey, edge); line(&[(0.12, 0.88), (0.6, 0.4)]); }
+        OpKind::Project => { dome(); curve(&|t| (0.22 + 0.56 * t, 0.62 - 0.22 * (t * std::f32::consts::PI).sin() + 0.06 * (t * 18.0).sin())); }
+        OpKind::SlotMill => { box_((0.02, 0.05), (0.98, 0.95)); p.add(egui::Shape::convex_polygon((0..=20).map(|i| { let a = (i % 11) as f32 / 10.0 * std::f32::consts::PI + if i > 10 { std::f32::consts::PI * 1.5 } else { std::f32::consts::FRAC_PI_2 }; at(if i > 10 { 0.72 } else { 0.28 } + 0.2 * a.cos(), 0.5 + 0.2 * a.sin()) }).collect(), Color32::WHITE, edge)); for i in 0..4 { let x = 0.3 + i as f32 * 0.13; curve(&move |t| { let a = (t - 0.5) * std::f32::consts::PI; (x + 0.13 * a.cos(), 0.5 + 0.13 * a.sin()) }); } }
+        OpKind::PeelMill => { box_((0.02, 0.05), (0.98, 0.25)); box_((0.02, 0.75), (0.98, 0.95)); for i in 0..4 { let x = 0.1 + i as f32 * 0.2; curve(&move |t| { let a = (t - 0.5) * std::f32::consts::PI; (x + 0.18 * a.cos(), 0.5 + 0.18 * a.sin()) }); } }
+        OpKind::Swarf => { p.add(egui::Shape::convex_polygon(vec![at(0.02, 0.95), at(0.02, 0.3), at(0.42, 0.3), at(0.62, 0.95)], grey, edge)); p.add(egui::Shape::convex_polygon(vec![at(0.65, 0.95), at(0.4, 0.13), at(0.62, 0.06), at(0.87, 0.88)], Color32::from_rgb(235, 195, 80), edge)); line(&[(0.51, 0.09), (0.44, -0.02)]); }
         k => {
             // A turned shape above its axis.
             let l = |y: f32| p.add(egui::Shape::dashed_line(&[at(0.0, y), at(1.0, y)], edge, 3.0, 2.0));
@@ -77,11 +84,15 @@ fn row(ui: &mut egui::Ui, name: &str, draw: impl FnOnce(&egui::Painter, Rect)) -
     resp
 }
 
-const FLAT: [OpKind; 8] = [OpKind::Face, OpKind::Pocket, OpKind::Contour, OpKind::Drill, OpKind::Chamfer, OpKind::ThreadMill, OpKind::Engrave, OpKind::VCarve];
-const FORM: [OpKind; 6] = [OpKind::Rough, OpKind::Waterline, OpKind::Parallel, OpKind::Scallop, OpKind::Radial, OpKind::Spiral];
+const FLAT: [OpKind; 11] = [OpKind::Face, OpKind::Pocket, OpKind::SlotMill, OpKind::PeelMill, OpKind::Contour, OpKind::Drill, OpKind::HelixBore, OpKind::Chamfer, OpKind::ThreadMill, OpKind::Engrave, OpKind::VCarve];
+const FORM: [OpKind; 9] = [OpKind::Rough, OpKind::FlatArea, OpKind::Waterline, OpKind::Parallel, OpKind::Scallop, OpKind::Radial, OpKind::Spiral, OpKind::Pencil, OpKind::Project];
+
+/// Those whose tool can lean along the shape.
+const LEAN: [OpKind; 4] = [OpKind::Parallel, OpKind::Scallop, OpKind::Waterline, OpKind::Pencil];
 
 fn op_menu(ui: &mut egui::Ui, cad: &mut Cad, list: &[OpKind]) {
-    for k in list {
+    let round = open_round(cad);
+    for k in list.iter().filter(|k| !round || k.round()) {
         if row(ui, k.name(), |p, r| picture(p, r, *k)).on_hover_text(k.about()).clicked() {
             new_op(cad, *k);
             ui.close();
@@ -89,7 +100,29 @@ fn op_menu(ui: &mut egui::Ui, cad: &mut Cad, list: &[OpKind]) {
     }
 }
 
+fn lean_menu(ui: &mut egui::Ui, cad: &mut Cad) {
+    if row(ui, OpKind::Swarf.name(), |p, r| picture(p, r, OpKind::Swarf)).on_hover_text(OpKind::Swarf.about()).clicked() {
+        new_op(cad, OpKind::Swarf);
+        ui.close();
+    }
+    for k in LEAN {
+        if row(ui, &format!("{}, Leaning", k.name()), |p, r| picture(p, r, k)).on_hover_text(format!("{} The ball stays where it is, and the tool leans with the shape: it can be shorter, and does not rub with its tip.", k.about())).clicked() {
+            super::new_leaning(cad, k);
+            ui.close();
+        }
+    }
+}
+
+fn open_round(cad: &Cad) -> bool {
+    cam(cad).and_then(|c| c.setups.get(cad.cam.open)).is_some_and(|s| s.round)
+}
+
 fn tool_menu(ui: &mut egui::Ui, cad: &mut Cad) {
+    if ui.button("From the Tool Library...").on_hover_text("Tools that are at hand for every part").clicked() {
+        cad.cam.shelf.open = true;
+        ui.close();
+    }
+    ui.separator();
     let lathe = open_kind(cad) == Some(SetupKind::Lathe);
     for k in ToolKind::ALL.into_iter().filter(|k| k.lathe() == lathe || lathe && *k == ToolKind::Drill) {
         if row(ui, k.name(), |p, r| sign(p, r, k)).clicked() {
@@ -126,6 +159,10 @@ pub fn ribbon(ui: &mut egui::Ui, cad: &mut Cad, big: f32) {
                     ui.close();
                 }
             }
+            if ui.button("Mill Setup in a Rotary Axis").on_hover_text("4 axis: the part turns about an axis that lies, and is cut all round, turning while it is cut.").clicked() {
+                super::new_round(cad);
+                ui.close();
+            }
             if ui.button("Turn Setup").on_hover_text("A lathe: the part turns about the axis of a round face.").clicked() {
                 new_setup(cad, SetupKind::Lathe);
                 ui.close();
@@ -133,7 +170,8 @@ pub fn ribbon(ui: &mut egui::Ui, cad: &mut Cad, big: f32) {
         });
     }
     let kind = open_kind(cad);
-    let can = free && kind.is_some();
+    let round = open_round(cad);
+    let can = free && kind.is_some() && !round;
     let r = button(ui, "Fixture", can, "What holds the stock: a vise, clamps, screws; on a lathe the chuck. The toolpaths go around them, and the check tells if a tool touches one.", big, |p, r| hold_sign(p, r, HoldKind::Vise));
     if can {
         egui::Popup::menu(&r).show(|ui| for k in if kind == Some(SetupKind::Lathe) { &HoldKind::LATHE[..] } else { &HoldKind::MILL[..] } {
@@ -163,6 +201,10 @@ pub fn ribbon(ui: &mut egui::Ui, cad: &mut Cad, big: f32) {
         let r = button(ui, "3 Axis Mill\nOperations", mill, "Shapes that are not flat.", big, |p, r| picture(p, r, OpKind::Scallop));
         if mill {
             egui::Popup::menu(&r).show(|ui| op_menu(ui, cad, &FORM));
+        }
+        let r = button(ui, "5 Axis Mill\nOperations", mill && !round, "The tool leans while it cuts: for a machine with a table that tilts and turns.", big, |p, r| picture(p, r, OpKind::Swarf));
+        if mill && !round {
+            egui::Popup::menu(&r).show(|ui| lean_menu(ui, cad));
         }
     }
     ui.separator();
@@ -251,6 +293,8 @@ pub fn tree(ui: &mut egui::Ui, cad: &mut Cad) {
         });
     }
     let mut act: Option<(What, u8)> = None;
+    // Where an operation can be let go: so high, before which one.
+    let mut places: Vec<(f32, (usize, usize))> = vec![];
     for (i, s) in c.setups.iter().enumerate() {
         let open = i == cad.cam.open;
         if rename(ui, cad, What::Setup(i)) {
@@ -272,7 +316,10 @@ pub fn tree(ui: &mut egui::Ui, cad: &mut Cad) {
             cad.cam.open = i;
             cad.cam.lines = cad.cam.result().is_some();
         }
-        r.context_menu(|ui| menu(ui, busy, &["Edit Definition...", "Rename", "Copy", "Delete", "Print Job Report..."], |n| act = Some((What::Setup(i), n))));
+        r.context_menu(|ui| menu(ui, busy, &["Edit Definition...", "Rename", "Copy", "Delete", "Print Job Report...", "Sort Operations"], |n| act = Some((What::Setup(i), n))));
+        if folded || s.ops.is_empty() {
+            places.push((r.rect.bottom(), (i, s.ops.len())));
+        }
         if folded {
             continue;
         }
@@ -299,6 +346,16 @@ pub fn tree(ui: &mut egui::Ui, cad: &mut Cad) {
             let r = tree_row(ui, Icon::Blank, &text, 16.0, open && cad.cam.only == Some(k), false, o.suppressed || old, fault.is_some());
             picture(ui.painter(), Rect::from_min_size(r.rect.min + vec2(22.0, 2.0), vec2(16.0, 16.0)), o.kind);
             let r = match &fault { Some(f) => r.on_hover_text(f), None => r };
+            places.push((r.rect.top(), (i, k)));
+            if k + 1 == s.ops.len() {
+                places.push((r.rect.bottom(), (i, k + 1)));
+            }
+            if r.drag_started_by(egui::PointerButton::Primary) && !busy {
+                cad.cam.carry = Some((i, k));
+            }
+            if cad.cam.carry == Some((i, k)) {
+                ui.painter().rect_filled(r.rect, 0.0, Color32::from_rgba_unmultiplied(30, 110, 220, 40));
+            }
             if r.double_clicked() && !busy {
                 act = Some((me, 0));
             } else if r.clicked() {
@@ -308,6 +365,23 @@ pub fn tree(ui: &mut egui::Ui, cad: &mut Cad) {
                 cad.cam.version += 1;
             }
             r.context_menu(|ui| menu(ui, busy, &["Edit Definition...", "Rename", "Copy", "Delete", if o.suppressed { "Unsuppress" } else { "Suppress" }, "Move Up", "Move Down"], |n| act = Some((me, n))));
+        }
+    }
+    if let Some(from) = cad.cam.carry {
+        let (at, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+        let to = at.and_then(|q| places.iter().filter(|p| (p.0 - q.y).abs() < 40.0).min_by(|a, b| (a.0 - q.y).abs().total_cmp(&(b.0 - q.y).abs())));
+        if let Some((y, _)) = to {
+            ui.painter().hline(ui.max_rect().x_range(), *y, Stroke::new(2.0, Color32::from_rgb(30, 110, 220)));
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if !down {
+            cad.cam.carry = None;
+            if let Some((_, to)) = to {
+                super::move_op(cad, from, *to);
+                return;
+            }
+        } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cad.cam.carry = None;
         }
     }
     if let Some((w, n)) = act {
@@ -411,6 +485,10 @@ fn do_it(cad: &mut Cad, w: What, n: u8) {
             c.setups.push(s);
         }),
         (What::Setup(i), 4) => report::print(cad, Some(i)),
+        (What::Setup(i), 5) => {
+            moved(cad, i);
+            change(cad, |c| c.sort_ops(i));
+        }
         (What::Setup(i), _) => {
             change(cad, |c| { c.setups.remove(i); });
             cad.cam.done.clear();
@@ -455,6 +533,10 @@ fn tools(ui: &mut egui::Ui, cad: &mut Cad, c: &mendy_document::cam::Cam, busy: b
     if !open {
         return;
     }
+    let r = tree_row(ui, Icon::Badged(&Icon::Folder, Badge::Plus), "Tool Library...", 16.0, false, false, false, false);
+    if r.on_hover_text("Tools that are at hand for every part").clicked() {
+        cad.cam.shelf.open = true;
+    }
     let mut act = None;
     for (i, t) in c.tools.iter().enumerate() {
         let used = c.setups.iter().flat_map(|s| &s.ops).any(|o| o.tool == t.number);
@@ -464,12 +546,17 @@ fn tools(ui: &mut egui::Ui, cad: &mut Cad, c: &mendy_document::cam::Cam, busy: b
             act = Some(0);
         }
         r.context_menu(|ui| {
-            menu(ui, busy, &["Edit Definition..."], |_| act = Some(0));
+            menu(ui, busy, &["Edit Definition...", "Save to Library"], |n| act = Some(n * 2));
             if ui.add_enabled(!busy && !used, egui::Button::new("Delete")).clicked() {
                 act = Some(1);
                 ui.close();
             }
         });
+        if act == Some(2) {
+            let new = cad.cam.shelf.put(t, c.stuff);
+            cad.set_status(format!("{} {} the tool library, with its speeds for {}.", t.name, if new { "is in" } else { "is renewed in" }, c.stuff.name()));
+            return;
+        }
         if let Some(n) = act {
             return do_it(cad, What::Tool(i), n);
         }
@@ -523,7 +610,9 @@ fn results(ui: &mut egui::Ui, cad: &mut Cad) {
         for (k, why) in &d.idle {
             ui.label(egui::RichText::new(format!("{}: {why}", name(*k))).weak().size(11.5));
         }
-        if d.job.holds.is_empty() {
+        if d.job.roll.is_some() {
+            ui.label(egui::RichText::new("The tools are not checked against the chuck of the rotary axis: leave enough of the bar there.").weak().size(11.5));
+        } else if d.job.holds.is_empty() {
             ui.label(egui::RichText::new("No fixture is given: nothing tells if the tool meets your vise or clamps. Add them with Fixture.").weak().size(11.5));
         }
         for p in &d.paths {
@@ -582,7 +671,12 @@ fn player(ui: &mut egui::Ui, cad: &mut Cad, d: &super::Done) {
     if let Some(b) = d.trial.bits.get(at.min(all.saturating_sub(1))) {
         let p = &d.paths[b.path as usize];
         let to = b.from.lerp(b.to, if at >= all { 1.0 } else { cad.cam.part });
-        ui.label(egui::RichText::new(format!("{}, T{}: X{:.2} Y{:.2} Z{:.2}", p.name, p.tool, to.x, to.y, to.z)).size(11.5));
+        let up = b.up[0].lerp(b.up[1], if at >= all { 1.0 } else { cad.cam.part });
+        let place = match d.job.roll {
+            Some(r) => format!("X{:.2} Z{:.2} {}{:.1}°", to.x, to.z, d.cam.machine.rotary.letter(), (to.y / r.r).to_degrees()),
+            None => format!("X{:.2} Y{:.2} Z{:.2}{}", to.x, to.y, to.z, if up.z < 0.99999 { format!(", leans {:.0}°", up.normalize_or_zero().z.clamp(-1.0, 1.0).acos().to_degrees()) } else { String::new() }),
+        };
+        ui.label(egui::RichText::new(format!("{}, T{}: {place}", p.name, p.tool)).size(11.5));
     }
 }
 
@@ -630,6 +724,7 @@ pub fn editor(ui: &mut egui::Ui, cad: &mut Cad) {
         bad_box(ui, w);
     }
     let mut look = None;
+    cad.cam.shelf.ready();
     match e.what {
         What::Machine => machine(ui, &mut e),
         What::Tool(i) => tool(ui, &mut e, i),
@@ -661,7 +756,20 @@ fn machine(ui: &mut egui::Ui, e: &mut Edit) {
         num_field(ui, "Spindle min", &mut m.min_rpm, 100.0, 0.0..=200_000.0, "rpm");
         num_field(ui, "Feed max", &mut m.max_feed, 100.0, 1.0..=200_000.0, "mm/min");
         num_field(ui, "Rapid", &mut m.rapid, 100.0, 1.0..=200_000.0, "mm/min");
-        one_of(ui, "cam_rotary", "Tilt table", &mut m.rotary, &[(Rotary::None, "None: clamp the part anew"), (Rotary::Ac, "A and C (3+2)"), (Rotary::Bc, "B and C (3+2)")]);
+        one_of(ui, "cam_rotary", "Rotary axes", &mut m.rotary, &Rotary::ALL.map(|r| (r, r.name())));
+        if m.rotary != Rotary::None {
+            ui.checkbox(&mut m.reversed, "They count the other way").on_hover_text("As your machine does it: give A90 by hand and look which side comes up.");
+        }
+        if m.rotary.table() {
+            ui.checkbox(&mut m.tcp, "The control follows the table (TCP)").on_hover_text("Fanuc G43.4, Haas G234, Sinumerik TRAORI: it keeps the end of the tool in place while the table turns. Without it the program is computed for this very table.");
+            if !m.tcp {
+                ui.label(egui::RichText::new("Where its two axes meet, from the zero of the setup").size(12.5));
+                for (n, x) in ["X", "Y", "Z"].iter().zip(&mut m.pivot) {
+                    num_field(ui, n, x, 1.0, -10_000.0..=10_000.0, "mm");
+                }
+                ui.label(egui::RichText::new("Only for tools that lean while they cut. Measure it with the part clamped: a wrong value cuts a wrong part.").weak().size(11.5));
+            }
+        }
     });
     group_opt(ui, "Stock Material", |ui| {
         one_of(ui, "cam_stuff", "It is cut from", &mut e.cam.stuff, &Stuff::ALL.map(|s| (s, s.name())));
@@ -750,6 +858,10 @@ fn setup(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, look: &mut Option
     let (frame, _) = super::frame_of(cad, &e.cam, i);
     let s = &mut e.cam.setups[i];
     let lathe = s.kind == SetupKind::Lathe;
+    if s.round {
+        round_setup(ui, cad, e, i);
+        return;
+    }
     group_opt(ui, if lathe { "Axis" } else { "Orientation" }, |ui| {
         let names: Vec<String> = s.face.iter().map(|f| if crate::scene::find_face(cad, f).is_some() { "Face<1>".to_string() } else { "Face<1> (missing)".into() }).collect();
         sel_box(ui, &names, true, if lathe { "Select a round face to turn about" } else { "Select a face that looks up, or choose a side" });
@@ -807,6 +919,9 @@ fn setup(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, look: &mut Option
         if i > 0 && rotary != Rotary::None && base.kind == SetupKind::Mill {
             let first = super::axes_now(cad, &base);
             let t = match mendy_cam::post::turned(first, frame.axes, rotary) {
+                _ if base.round => String::new(),
+                Ok(Some([a, _])) if rotary.round() => format!("The part is turned to {}{a:.1}°.", rotary.letter()),
+                Err(e) if rotary.round() => format!("{e} It is taken as clamped anew."),
                 Ok(Some([a, c])) => format!("The table turns to {} {a:.1}°, C {c:.1}°.", if rotary == Rotary::Ac { "A" } else { "B" }),
                 Ok(None) => String::new(),
                 Err(e) => e,
@@ -887,6 +1002,64 @@ fn setup(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, look: &mut Option
         let l: Vec<&str> = s.holds.iter().filter(|h| !h.suppressed).map(|h| h.name.as_str()).collect();
         ui.label(egui::RichText::new(if l.is_empty() { "None yet: add a vise or clamps with Fixture on the CAM tab.".to_string() } else { l.join(", ") }).weak().size(11.5));
     });
+}
+
+/// The part in a rotary axis that lies along X.
+fn round_setup(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize) {
+    let letter = e.cam.machine.rotary.letter();
+    let axis = e.cam.machine.rotary.round();
+    let s = &mut e.cam.setups[i];
+    group_opt(ui, "Axis", |ui| {
+        let names: Vec<String> = s.face.iter().map(|f| if crate::scene::find_face(cad, f).is_some() { "Face<1>".to_string() } else { "Face<1> (missing)".into() }).collect();
+        sel_box(ui, &names, true, "Select a round face to turn about");
+        if s.face.is_some() && ui.small_button("Clear").clicked() {
+            s.face = None;
+        }
+        if s.face.is_none() {
+            ui.label(egui::RichText::new("Through the middle of the part, along").size(12.5));
+            ui.horizontal(|ui| for (t, n) in [(Toward::X, "X"), (Toward::Y, "Y"), (Toward::Z, "Z")] {
+                if ui.selectable_label(s.up.toward == t, n).clicked() {
+                    s.up.toward = t;
+                }
+            });
+        }
+        ui.checkbox(&mut s.up.reverse, "Reverse: hold it at the other end");
+        num_field(ui, &format!("{letter}0 is turned by"), &mut s.turned, 15.0, -360.0..=360.0, "°");
+        if !axis {
+            ui.label(egui::RichText::new("The machine has no rotary axis A or B: choose it in Define Machine.").color(RED).size(11.5));
+        }
+    });
+    group_opt(ui, "Coordinate System", |ui| {
+        one_of(ui, "cam_on", "Zero is on the", &mut s.origin.stock, &[(true, "Stock"), (false, "Part")]);
+        one_of(ui, "cam_x", "X", &mut s.origin.x, &[(-1, "Held end"), (0, "Middle"), (1, "Free end")]);
+        let mut top = s.origin.z > 0;
+        one_of(ui, "cam_z", "Z", &mut top, &[(false, "On the axis"), (true, "Top")]);
+        s.origin.z = i8::from(top);
+        let mut n = s.offset as f64;
+        num_field(ui, "Work offset G54+", &mut n, 1.0, 1.0..=6.0, "");
+        s.offset = n.round() as u8;
+    });
+    group_opt(ui, "Stock", |ui| {
+        ui.label(egui::RichText::new("A round bar, so much more than the part").size(12.5));
+        if let Stock::Bar(m) = &mut s.stock {
+            for (n, x) in ["On the radius", "At the held end", "At the free end"].iter().zip(m) {
+                num_field(ui, n, x, 0.5, 0.0..=1000.0, "mm");
+            }
+        } else {
+            s.stock = Stock::Bar([1.0, 10.0, 2.0]);
+        }
+    });
+    group_opt(ui, "Heights", |ui| {
+        num_field(ui, "Clearance", &mut s.clearance, 1.0, 1.0..=1000.0, "mm");
+        num_field(ui, "Retract", &mut s.retract, 0.5, 0.5..=1000.0, "mm");
+    });
+    let (f, b) = super::frame_of(cad, &e.cam, i);
+    if let Some(r) = f.roll {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(format!("Stock: Ø{:.2} × {:.2} mm", (b.hi.z + r.zero) * 2.0, b.hi.x - b.lo.x)).strong().size(12.0));
+        });
+    }
 }
 
 /// A vise, clamp, chuck...
@@ -997,6 +1170,7 @@ fn hold_sign(p: &egui::Painter, r: Rect, k: HoldKind) {
 fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
     use OpKind as K;
     let stuff = e.cam.stuff;
+    let (round, table) = (e.cam.setups[i].round, e.cam.machine.rotary.table());
     let kind = e.cam.setups[i].ops[at].kind;
     ui.horizontal_wrapped(|ui| {
         ui.add_space(12.0);
@@ -1004,6 +1178,7 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
     });
     // Its tool.
     let mut to = None;
+    let mut shelf = None;
     let now = e.cam.setups[i].ops[at].tool;
     group_opt(ui, "Tool", |ui| {
         combo(ui, "cam_tool", &e.cam.tool(now).map_or(format!("T{now} (gone)"), |t| format!("T{}  {}", t.number, t.name)), |ui| {
@@ -1018,6 +1193,15 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
                     to = Some((0, Some(*k)));
                 }
             }
+            // Those at hand for every part.
+            ui.menu_button("From the Library", |ui| {
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| for x in cad.cam.shelf.list.iter().filter(|x| kind.tools().contains(&x.tool.kind)) {
+                    if ui.button(&x.tool.name).clicked() {
+                        shelf = Some(x.clone());
+                        ui.close();
+                    }
+                });
+            });
         });
         // How thick it is can be set at once.
         if let Some(t) = e.cam.tools.iter_mut().find(|t| t.number == now && !matches!(t.kind, ToolKind::Turning | ToolKind::Boring | ToolKind::Threading)) {
@@ -1035,47 +1219,59 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
             }
         }
     });
+    if let Some(x) = shelf {
+        to = Some((super::shelf::take(&mut e.cam, &x), None));
+    }
     if let Some((n, k)) = to {
         let n = k.map_or(n, |k| e.cam.add_tool(k, 6.0));
         let t = e.cam.tool(n).cloned();
+        let round = e.cam.setups[i].round;
         let o = &mut e.cam.setups[i].ops[at];
         o.tool = n;
         if let Some(t) = t {
-            o.suit(&t, stuff);
+            o.suit_in(&t, stuff, round);
         }
     }
     let t = e.cam.tool(e.cam.setups[i].ops[at].tool).cloned().unwrap_or_default();
     let lathe = e.cam.setups[i].kind == SetupKind::Lathe;
+    let about = if e.cam.setups[i].round { super::frame_of(cad, &e.cam, i).0.roll.map(|r| r.r) } else { None };
     let o = &mut e.cam.setups[i].ops[at];
     selection(ui, cad, o, lathe);
     let turns = matches!(kind, K::TurnRough | K::TurnFinish | K::BoreRough | K::BoreFinish | K::TurnFace);
-    if !turns && !matches!(kind, K::Groove | K::CutOff | K::TurnThread | K::Chamfer) {
+    if !turns && !matches!(kind, K::Groove | K::CutOff | K::TurnThread | K::Chamfer | K::FlatArea | K::Swarf) {
         group_opt(ui, "Depth", |ui| {
             let (label, tip) = match kind {
                 K::Pocket | K::Contour => ("Depth of its own", "For a sketch or edges, which have no depth. Without: as deep as the part is."),
-                K::Engrave => ("Depth of its own", "Without: 0.3 mm"),
+                K::Engrave | K::Project => ("Depth of its own", "Without: 0.2 mm"),
                 K::VCarve => ("No deeper than", "Without: as deep as the shapes are wide."),
-                K::Drill | K::ThreadMill => ("Depth of its own", "Without: as deep as the hole is."),
+                K::Drill | K::ThreadMill | K::HelixBore => ("Depth of its own", "Without: as deep as the hole is."),
+                K::SlotMill | K::PeelMill => ("Depth of its own", "Without: as deep as the part is there."),
                 _ => ("Only so deep", "From the top of the part. Without: all the way down."),
             };
-            maybe(ui, label, tip, &mut o.depth, if matches!(kind, K::Engrave | K::VCarve) { 0.5 } else { 5.0 }, "mm");
-            if matches!(kind, K::Contour | K::Drill) && o.depth.is_none() {
+            maybe(ui, label, tip, &mut o.depth, if matches!(kind, K::Engrave | K::VCarve | K::Project) { 0.5 } else { 5.0 }, "mm");
+            if matches!(kind, K::Contour | K::Drill | K::HelixBore | K::SlotMill | K::PeelMill) && o.depth.is_none() {
                 num_field(ui, "Past the bottom", &mut o.through, 0.1, 0.0..=50.0, "mm");
             }
         });
     }
-    if matches!(kind, K::Face | K::Pocket | K::Contour | K::Rough | K::Engrave) || kind.follows() || turns && kind != K::TurnFinish && kind != K::BoreFinish {
+    if matches!(kind, K::Face | K::Pocket | K::Contour | K::Rough | K::Engrave | K::Project | K::FlatArea | K::HelixBore) || kind.follows() || turns && kind != K::TurnFinish && kind != K::BoreFinish {
         group_opt(ui, "Passes", |ui| {
             if !kind.follows() || kind == K::Waterline {
                 num_field(ui, "Step down", &mut o.step_down, 0.1, 0.01..=100.0, "mm");
             }
-            if matches!(kind, K::Face | K::Pocket | K::Rough) {
+            if matches!(kind, K::Face | K::Pocket | K::Rough | K::FlatArea | K::HelixBore) {
                 let mut p = o.step_over * 100.0;
                 if num_field(ui, "Stepover", &mut p, 5.0, 1.0..=95.0, "%") {
                     o.step_over = p / 100.0;
                 }
-                one_of(ui, "cam_pattern", "Pattern", &mut o.pattern, &Pattern::ALL.map(|p| (p, p.name())));
-                if o.pattern == Pattern::Adaptive {
+                if let (Some(r), K::Face) = (about, kind) {
+                    let a = (o.step_over * t.diameter / r / 2.0).min(1.5);
+                    ui.label(egui::RichText::new(format!("Leaves flats about the part, with edges up to {:.3} mm high.", r / a.cos() - r)).weak().size(11.5));
+                }
+                if kind != K::HelixBore {
+                    one_of(ui, "cam_pattern", "Pattern", &mut o.pattern, &Pattern::ALL.map(|p| (p, p.name())));
+                }
+                if kind != K::HelixBore && o.pattern == Pattern::Adaptive {
                     ui.label(egui::RichText::new("The tool never bites much wider than the stepover: it can go deeper and faster.").weak().size(11.5));
                 }
             }
@@ -1086,8 +1282,33 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
                     ui.label(egui::RichText::new(format!("Leaves ridges of {:.3} mm on flat places.", r - (r * r - s * s / 4.0).max(0.0).sqrt())).weak().size(11.5));
                 }
             }
-            if kind == K::Parallel || o.pattern == Pattern::Zigzag && matches!(kind, K::Face | K::Pocket | K::Rough) {
+            if kind == K::Parallel || o.pattern == Pattern::Zigzag && matches!(kind, K::Face | K::Pocket | K::Rough | K::FlatArea) {
                 num_field(ui, "Angle", &mut o.angle, 5.0, -360.0..=360.0, "°");
+            }
+        });
+    }
+    if matches!(kind, K::SlotMill | K::PeelMill | K::Swarf) {
+        group_opt(ui, "Passes", |ui| {
+            num_field(ui, "Step down", &mut o.step_down, 0.5, 0.01..=300.0, "mm");
+            if kind == K::Swarf {
+                num_field(ui, "Below the walls", &mut o.through, 0.1, 0.0..=50.0, "mm");
+                num_field(ui, "Lead in and out", &mut o.lead, 0.5, 0.0..=100.0, "mm");
+                return;
+            }
+            if kind == K::SlotMill {
+                one_of(ui, "cam_loops", "Pattern", &mut o.pattern, &[(Pattern::Adaptive, "Loops (trochoidal)"), (Pattern::Offset, "Offset"), (Pattern::Zigzag, "Zigzag")]);
+                num_field(ui, "Width, for lines", &mut o.width, 0.5, 0.0..=500.0, "mm");
+                ui.label(egui::RichText::new("0: as wide as the tool. The floor of a slot has its own width.").weak().size(11.5));
+            } else {
+                num_field(ui, "Width, for one wall", &mut o.width, 0.5, 0.0..=500.0, "mm");
+            }
+            let mut p = o.step_over * 100.0;
+            if num_field(ui, "Stepover", &mut p, 1.0, 1.0..=50.0, "%") {
+                o.step_over = p / 100.0;
+            }
+            if kind == K::PeelMill || o.pattern == Pattern::Adaptive {
+                num_field(ui, "Feed on the way back", &mut o.back_feed, 10.0, 20.0..=1000.0, "%");
+                ui.label(egui::RichText::new("The tool bites only so much in each loop: it can go as deep as it cuts.").weak().size(11.5));
             }
         });
     }
@@ -1095,6 +1316,16 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
         group_opt(ui, "Side", |ui| {
             one_of(ui, "cam_side", "Where it goes", &mut o.side, &[(Side::Outside, "Outside"), (Side::Inside, "Inside"), (Side::On, "On the line")]);
             num_field(ui, "Lead in and out", &mut o.lead, 0.5, 0.0..=100.0, "mm");
+            if o.side != Side::On {
+                let mut n = o.cuts.max(1) as f64;
+                num_field(ui, "Side passes", &mut n, 1.0, 1.0..=200.0, "");
+                o.cuts = n.round() as u32;
+                if o.cuts > 1 {
+                    num_field(ui, "Between them", &mut o.cut_step, 0.5, 0.01..=500.0, "mm");
+                }
+            }
+            spring(ui, &mut o.spring);
+            ui.checkbox(&mut o.wear, "Wear compensation (G41, G42)").on_hover_text("The control moves the tool by what is in its offset table: 0 for a new tool, a little less than 0 as it wears. It needs a lead in, and a control that knows it (not GRBL).");
             let mut n = o.tabs as f64;
             num_field(ui, "Tabs", &mut n, 1.0, 0.0..=100.0, "");
             o.tabs = n.round() as u32;
@@ -1104,25 +1335,63 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
             }
         });
     }
-    if matches!(kind, K::Pocket | K::Contour | K::Rough | K::TurnRough | K::BoreRough | K::Groove | K::Face) || kind.follows() {
+    if matches!(kind, K::Pocket | K::Contour | K::Rough | K::TurnRough | K::BoreRough | K::Groove | K::Face | K::FlatArea | K::HelixBore | K::Pencil | K::SlotMill | K::PeelMill | K::Swarf) || kind.follows() {
         group_opt(ui, "Allowance", |ui| {
-            num_field(ui, if kind.follows() { "Left on it" } else { "Left on walls" }, &mut o.leave, 0.05, 0.0..=50.0, "mm");
-            if matches!(kind, K::Pocket | K::Contour | K::Rough) {
+            num_field(ui, if kind.follows() || kind == K::Pencil { "Left on it" } else { "Left on walls" }, &mut o.leave, 0.05, 0.0..=50.0, "mm");
+            if matches!(kind, K::SlotMill | K::PeelMill) {
+                ui.checkbox(&mut o.finish, "Once around the walls at the end");
+            }
+            if matches!(kind, K::Pocket | K::Contour | K::Rough | K::FlatArea | K::HelixBore | K::SlotMill | K::PeelMill | K::Swarf) {
                 num_field(ui, "Left on floors", &mut o.leave_floor, 0.05, 0.0..=50.0, "mm");
             }
             if kind == K::Pocket && o.leave > 0.0 {
                 ui.checkbox(&mut o.finish, "Finish the walls with a last pass");
             }
-            if matches!(kind, K::Pocket | K::Rough) || kind.follows() {
-                let mut on = o.rest > 0.0;
-                if ui.checkbox(&mut on, "Rest machining").on_hover_text("Only where a thicker tool did not get to.").changed() {
-                    o.rest = if on { (t.diameter * 2.0).max(6.0) } else { 0.0 };
-                }
-                if on {
-                    num_field(ui, "Tool before", &mut o.rest, 0.5, 0.1..=500.0, "mm");
-                }
+            if kind == K::HelixBore {
+                spring(ui, &mut o.spring);
             }
         });
+    }
+    let stock = matches!(kind, K::Pocket | K::Contour | K::Rough | K::Face | K::FlatArea | K::HelixBore | K::SlotMill | K::PeelMill | K::TurnRough | K::BoreRough | K::TurnFace);
+    if stock || kind.follows() {
+        group_opt(ui, "Rest Machining", |ui| {
+            // 0: what is left, 1: where a thicker tool did not get to, 2: all.
+            let mut way = if o.rest > 0.0 { 1 } else if stock && o.again { 2 } else { 0 };
+            let mut all = vec![(0, if stock { "From WIP" } else { "None" })];
+            if matches!(kind, K::Pocket | K::Rough) || kind.follows() {
+                all.push((1, "From a tool before"));
+            }
+            if stock {
+                all.push((2, "None: all of it again"));
+            }
+            let was = way;
+            one_of(ui, "cam_rest", "Method", &mut way, &all);
+            if way != was {
+                o.rest = if way == 1 { (t.diameter * 2.0).max(6.0) } else { 0.0 };
+                o.again = way == 2;
+            }
+            if way == 1 {
+                num_field(ui, "Tool before", &mut o.rest, 0.5, 0.1..=500.0, "mm");
+            }
+            ui.label(egui::RichText::new(match way {
+                1 => "Only where a tool so thick did not get to.",
+                2 => "Also what the operations before it have cut already.",
+                _ if stock => "Only what the operations before it have left of the stock.",
+                _ => "It goes over all of its faces.",
+            }).weak().size(11.5));
+        });
+    }
+    if !lathe && (matches!(kind, K::Pocket | K::Contour | K::Rough | K::Face | K::FlatArea | K::Pencil | K::Project) || kind.follows()) {
+        group_opt(ui, "Areas", |ui| {
+            let l: Vec<_> = cad.doc.features.iter().filter(|f| super::is_sketch(cad, f.id)).map(|f| (Some(f.id), f.name.clone())).collect();
+            let l: Vec<(Option<mendy_document::FeatureId>, &str)> = std::iter::once((None, "None")).chain(l.iter().map(|x| (x.0, x.1.as_str()))).collect();
+            one_of(ui, "cam_contain", "Contain Area", &mut o.contain, &l);
+            one_of(ui, "cam_avoid", "Avoid Area", &mut o.avoid, &l);
+            ui.label(egui::RichText::new("Closed sketches, seen from above. The middle of the tool stays in the one, all of the tool out of the other.").weak().size(11.5));
+        });
+    }
+    if !lathe {
+        group_opt(ui, "Pattern", |ui| pattern(ui, &mut o.copies));
     }
     match kind {
         K::Drill => group_opt(ui, "Cycle", |ui| {
@@ -1149,7 +1418,7 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
         }),
         _ => {}
     }
-    if !lathe && matches!(kind, K::Pocket | K::Contour | K::Rough | K::Face | K::Waterline | K::Spiral | K::Chamfer | K::VCarve) {
+    if !lathe && matches!(kind, K::Pocket | K::Contour | K::Rough | K::Face | K::Waterline | K::Spiral | K::Chamfer | K::VCarve | K::FlatArea | K::HelixBore | K::SlotMill | K::PeelMill | K::Swarf) {
         group_opt(ui, "Cutting", |ui| {
             one_of(ui, "cam_climb", "Direction", &mut o.climb, &[(true, "Climb"), (false, "Conventional")]);
             if matches!(kind, K::Pocket | K::Contour | K::Rough) {
@@ -1158,6 +1427,30 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
                     num_field(ui, "Ramp angle", &mut o.ramp, 0.5, 0.3..=60.0, "°");
                 }
             }
+            if kind == K::HelixBore {
+                num_field(ui, "Helix angle", &mut o.ramp, 0.5, 0.3..=60.0, "°");
+            }
+        });
+    }
+    if kind.leans() && !round && (t.kind == ToolKind::BallEnd || o.lean > 0.0) {
+        group_opt(ui, "Tool Axis", |ui| {
+            let mut on = o.lean > 0.0;
+            let was = on;
+            one_of(ui, "cam_lean", "The tool", &mut on, &[(false, "Stands upright (3 axis)"), (true, "Leans along the shape (5 axis)")]);
+            if on != was {
+                o.lean = if on { 45.0 } else { 0.0 };
+            }
+            if on {
+                num_field(ui, "At most", &mut o.lean, 5.0, 1.0..=89.0, "°");
+                num_field(ui, "Off its tip", &mut o.lean_off, 5.0, 0.0..=60.0, "°");
+                ui.label(egui::RichText::new("So far aside of straight off the shape: the very tip of a ball does not turn, and rubs. Where its shank or holder would meet the part it leans away.").weak().size(11.5));
+            }
+        });
+    }
+    if (o.lean > 0.0 || kind == K::Swarf) && !table {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new("It can be planned and simulated, but not written: the machine has no A and C, or B and C table. Choose it in Define Machine.").color(Color32::from_rgb(150, 85, 0)).size(11.5));
         });
     }
     group_opt(ui, "Feeds and Speeds", |ui| {
@@ -1165,10 +1458,66 @@ fn operation(ui: &mut egui::Ui, cad: &Cad, e: &mut Edit, i: usize, at: usize) {
         maybe(ui, "Spindle of its own", "In place of the tool's.", &mut o.rpm, t.rpm, "rpm");
         maybe(ui, "Feed of its own", "In place of the tool's.", &mut o.feed, t.feed, "mm/min");
         maybe(ui, "Plunge of its own", "In place of the tool's.", &mut o.plunge, t.plunge, "mm/min");
+        if !lathe && !matches!(kind, K::Drill | K::ThreadMill) {
+            num_field(ui, "In inside corners", &mut o.corner_feed, 5.0, 10.0..=100.0, "%");
+            if o.corner_feed < 100.0 {
+                ui.label(egui::RichText::new("Slower where the tool runs into a corner, for it bites wider there.").weak().size(11.5));
+            }
+        }
         one_of(ui, "cam_cool", "Coolant", &mut o.coolant, &[(Coolant::Off, "Off"), (Coolant::Flood, "Flood (M8)"), (Coolant::Mist, "Mist (M7)")]);
     });
     if !lathe && kind != K::Drill {
         group_opt(ui, "Tolerance", |ui| { num_field(ui, "Within", &mut o.tolerance, 0.005, 0.001..=0.2, "mm"); });
+    }
+}
+
+fn spring(ui: &mut egui::Ui, v: &mut u32) {
+    let mut n = *v as f64;
+    num_field(ui, "Spring passes", &mut n, 1.0, 0.0..=20.0, "");
+    *v = n.round() as u32;
+}
+
+/// An operation done at more places, in the setup's X and Y.
+fn pattern(ui: &mut egui::Ui, v: &mut Option<Copies>) {
+    let mut way = match v { None => 0, Some(Copies::Linear { .. }) => 1, Some(Copies::Circular { .. }) => 2, Some(Copies::Mirror { .. }) => 3 };
+    let was = way;
+    one_of(ui, "cam_copies", "Type", &mut way, &[(0, "None"), (1, "Linear Pattern"), (2, "Circular Pattern"), (3, "Mirror")]);
+    if way != was {
+        *v = match way {
+            1 => Some(Copies::Linear { count: [2, 1], step: [20.0, 20.0] }),
+            2 => Some(Copies::Circular { count: 4, center: [0.0; 2], angle: 360.0 }),
+            3 => Some(Copies::Mirror { y: false, at: 0.0, alone: false }),
+            _ => None,
+        };
+    }
+    let many = |ui: &mut egui::Ui, label: &str, n: &mut u32| {
+        let mut x = *n as f64;
+        num_field(ui, label, &mut x, 1.0, 1.0..=1000.0, "");
+        *n = x.round() as u32;
+    };
+    match v {
+        Some(Copies::Linear { count, step }) => for (i, a) in ["X", "Y"].into_iter().enumerate() {
+            many(ui, &format!("Number along {a}"), &mut count[i]);
+            if count[i] > 1 {
+                num_field(ui, &format!("Spacing along {a}"), &mut step[i], 1.0, -10_000.0..=10_000.0, "mm");
+            }
+        },
+        Some(Copies::Circular { count, center, angle }) => {
+            many(ui, "Number", count);
+            num_field(ui, "Over", angle, 15.0, -360.0..=360.0, "°");
+            num_field(ui, "Center X", &mut center[0], 1.0, -10_000.0..=10_000.0, "mm");
+            num_field(ui, "Center Y", &mut center[1], 1.0, -10_000.0..=10_000.0, "mm");
+        }
+        Some(Copies::Mirror { y, at, alone }) => {
+            one_of(ui, "cam_mirror", "Mirrored", y, &[(false, "Left and right (along X)"), (true, "Front and back (along Y)")]);
+            num_field(ui, if *y { "About Y" } else { "About X" }, at, 1.0, -10_000.0..=10_000.0, "mm");
+            ui.checkbox(alone, "Only the mirrored one");
+            ui.label(egui::RichText::new("It is planned anew for the other side, so that the tool still climbs.").weak().size(11.5));
+        }
+        None => {}
+    }
+    if v.is_some() {
+        ui.label(egui::RichText::new("The same toolpath at each place, from the zero of the setup. Where the part has no such place, the check tells.").weak().size(11.5));
     }
 }
 
@@ -1177,10 +1526,16 @@ fn selection(ui: &mut egui::Ui, cad: &Cad, o: &mut Op, lathe: bool) {
     let hint = match o.kind {
         K::Face => "Nothing: the top of the part. Or a flat face",
         K::Pocket => "Flat floors, closed edges or a sketch. Nothing: all floors",
+        K::SlotMill => "Floors of slots, or lines along their middle",
+        K::PeelMill => "The edges of two walls; or one, and a width",
+        K::Swarf => "The leaning walls",
         K::Contour => "Nothing: around the part. Or flat faces, edges, a sketch",
         K::Drill if lathe => "Nothing: the hole along the axis",
         K::Drill => "Round holes. Nothing: all that this tool fits",
         K::ThreadMill => "Round holes to thread",
+        K::HelixBore => "Round holes. Nothing: all that are wider than the tool",
+        K::FlatArea => "Flat faces. Nothing: all of them",
+        K::Project => "A sketch or edges, to be laid on the shape from above",
         K::Chamfer => "Edges, or flat faces for all their edges",
         K::Engrave => "Edges or a sketch",
         K::VCarve => "A sketch with letters or closed shapes",

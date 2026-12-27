@@ -186,6 +186,30 @@ impl Stem {
         })
     }
 
+    /// The same of one that leans, asked at places about it.
+    pub fn leaning<'a>(&self, l: &'a [Solid], p: DVec3, a: DVec3) -> Option<(&'a Solid, &'static str)> {
+        let x = a.any_orthonormal_vector();
+        let y = a.cross(x);
+        let highest = l.iter().map(|s| s.hi).fold(f64::MIN, f64::max);
+        for (r, from, to, what) in [(self.cut.r, 0.0, self.shank.1.max(1.0), "tool"), (self.shank.0, self.shank.1, self.holder.1, "shank"), (self.holder.0, self.holder.1, self.holder.1 + 60.0, "holder")] {
+            let k = ((to - from) / 3.0).ceil().max(1.0) as usize;
+            for j in 0..=k {
+                let c = p + a * (from + (to - from) * j as f64 / k as f64);
+                if c.z - r > highest {
+                    break;
+                }
+                for i in 0..16 {
+                    let u = DVec2::from_angle(i as f64 / 16.0 * TAU) * r;
+                    let q = c + x * u.x + y * u.y;
+                    if let Some(s) = l.iter().find(|s| q.z > s.lo && q.z < s.hi && s.from(q.truncate()) <= 0.0) {
+                        return Some((s, what));
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Where its middle must not go at a height.
     pub fn out(&self, l: &[Solid], z: f64, gap: f64) -> Area {
         l.iter().filter_map(|s| Some(Area::of(&[s.ring.clone()]).grow(self.thick(s.hi - z)?.0 + gap))).fold(Area::default(), |a, b| a.union(&b))
@@ -206,7 +230,7 @@ pub struct Around {
 pub fn around(steps: &mut Vec<Step>, l: &[Solid], stem: &Stem, gap: f64, over: f64, plunge: f64) -> Around {
     let mut found = Around::default();
     let highest = l.iter().map(|s| s.hi).fold(f64::MIN, f64::max);
-    if l.is_empty() || !steps.iter().any(|s| match s { Step::Go(m) => m.to.z < highest, Step::Hole(h) => h.to < highest }) {
+    if l.is_empty() || !steps.iter().any(|s| match s { Step::Go(m) => m.to.z < highest, Step::Hole(h) => h.to < highest, Step::Wear(_) => false }) {
         return found;
     }
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
@@ -232,6 +256,10 @@ pub fn around(steps: &mut Vec<Step>, l: &[Solid], stem: &Stem, gap: f64, over: f
                     up = false;
                 }
                 at = Some(h.at.extend(over));
+                continue;
+            }
+            Step::Wear(_) => {
+                out.push(*s);
                 continue;
             }
             Step::Go(m) => m,

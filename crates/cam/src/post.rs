@@ -25,6 +25,13 @@ struct Out<'a> {
     feed: Option<String>,
     cycle: bool,
     lathe: bool,
+    /// Feeds are minutes for each move now (G93).
+    timed: bool,
+    /// The table's two angles as last given, degrees; and in words.
+    table: [f64; 2],
+    turned: [Option<String>; 2],
+    /// The control follows the table by itself just now.
+    follows: bool,
 }
 
 /// Only what every control reads.
@@ -63,19 +70,120 @@ impl Out<'_> {
     /// Its words for a place, those that change.
     fn place(&mut self, p: DVec3, all: bool) -> String {
         let x = if self.lathe && self.post != Post::Grbl { p.x * 2.0 } else { p.x };
-        let v = [("X", x), ("Y", p.y), ("Z", p.z)];
+        let m = &self.job.cam.machine;
+        // Round the axis: Y is an angle, and X goes along the axis.
+        let round = self.job.roll.map(|r| self.deg((p.y / r.r).to_degrees()));
+        let names = match (round.is_some(), m.rotary) { (false, _) => ["X", "Y", "Z"], (true, Rotary::B) => ["Y", "B", "Z"], _ => ["X", "A", "Z"] };
+        let v = [(names[0], x), (names[1], p.y), (names[2], p.z)];
         let mut t = String::new();
         for (i, (k, x)) in v.into_iter().enumerate() {
             if self.lathe && i == 1 {
                 continue;
             }
-            let x = self.num(x);
+            let x = match &round { Some(a) if i == 1 => a.clone(), _ => self.num(x) };
             if all || self.at[i].as_ref() != Some(&x) {
                 let _ = write!(t, " {k}{x}");
                 self.at[i] = Some(x);
             }
         }
         t
+    }
+
+    /// An angle as the machine counts it.
+    fn deg(&self, a: f64) -> String {
+        let a = if self.job.cam.machine.reversed { -a } else { a };
+        let s = format!("{a:.4}");
+        let s = s.trim_end_matches('0');
+        let s = if s.ends_with('.') { format!("{s}0") } else { s.to_string() };
+        if s == "-0.0" { "0.0".into() } else { s }
+    }
+
+    /// Feeds as minutes for the move (true), or as a speed.
+    fn time(&mut self, on: bool) -> &'static str {
+        if self.timed == on {
+            return "";
+        }
+        self.timed = on;
+        self.feed = None;
+        if on { "G93 " } else { "G94 " }
+    }
+
+    /// One straight piece while an axis turns: it takes as long as it is by the
+    /// feed at the end of the tool.
+    fn swing(&mut self, words: &str, long: f64, m: &Move) {
+        if words.is_empty() {
+            return;
+        }
+        if m.why == For::Rapid {
+            let g = self.time(false);
+            self.put(&format!("{g}G0{words}"));
+            return;
+        }
+        let g = self.time(true);
+        let f = (m.feed / long.max(1e-3)).clamp(0.001, 99999.0);
+        self.put(&format!("{g}G1{words} F{f:.3}"));
+    }
+
+    /// The table's angles for a tool that goes up along `a` in the part, the
+    /// nearest to those it has.
+    fn angles(&self, a: DVec3) -> [f64; 2] {
+        let tilt = a.z.clamp(-1.0, 1.0).acos().to_degrees();
+        if tilt < 1e-3 {
+            return [0.0, self.table[1]];
+        }
+        let at = a.y.atan2(a.x).to_degrees();
+        let c = if self.job.cam.machine.rotary == Rotary::Bc { 180.0 } else { 90.0 } - at;
+        [tilt, c - ((c - self.table[1]) / 360.0).round() * 360.0]
+    }
+
+    /// A place of the part once the table has turned.
+    fn carried(&self, p: DVec3, [t, c]: [f64; 2]) -> DVec3 {
+        let q = DVec3::from(self.job.cam.machine.pivot);
+        let lean = if self.job.cam.machine.rotary == Rotary::Bc { DMat3::from_rotation_y(t.to_radians()) } else { DMat3::from_rotation_x(t.to_radians()) };
+        q + lean * (DMat3::from_rotation_z(c.to_radians()) * (p - q))
+    }
+
+    /// The words for the two angles, those that change.
+    fn turn_words(&mut self, [t, c]: [f64; 2]) -> String {
+        let w = self.job.cam.machine.rotary.letter();
+        let mut s = String::new();
+        for (i, (k, x)) in [(w, t), ("C", c)].into_iter().enumerate() {
+            let x = self.deg(x);
+            if self.turned[i].as_ref() != Some(&x) {
+                let _ = write!(s, " {k}{x}");
+                self.turned[i] = Some(x);
+            }
+        }
+        self.table = [t, c];
+        s
+    }
+
+    /// To a place while the tool comes to lean that way.
+    fn lean(&mut self, from: DVec3, m: &Move, up: DVec3) {
+        let (was, to) = (self.table, self.angles(up));
+        if self.follows {
+            let t = self.place(m.to, false) + &self.turn_words(to);
+            if t.is_empty() {
+                return;
+            }
+            if m.why == For::Rapid { self.put(&format!("G0{t}")) } else { let f = self.feed(m.feed, 1.0); self.put(&format!("G1{t}{f}")) }
+            return;
+        }
+        // Each axis goes evenly: in pieces so short that the end of the tool
+        // keeps to its way.
+        let k = ((to[0] - was[0]).abs().max((to[1] - was[1]).abs()) / 1.0).ceil().max(1.0) as usize;
+        let long = from.distance(m.to) / k as f64;
+        for i in 1..=k {
+            let s = i as f64 / k as f64;
+            let a = [was[0] + (to[0] - was[0]) * s, was[1] + (to[1] - was[1]) * s];
+            let p = self.carried(from.lerp(m.to, s), a);
+            let t = self.place(p, false) + &self.turn_words(a);
+            // (Where only the table turns: so fast that the skin of the block
+            // goes at the feed.)
+            let size = (self.job.block.hi - self.job.block.lo).length() / 2.0;
+            let arc = ((to[0] - was[0]).abs().max((to[1] - was[1]).abs())).to_radians() / k as f64 * size * 0.2;
+            self.swing(&t, long.max(arc), m);
+        }
     }
 
     fn feed(&mut self, f: f64, rpm: f64) -> String {
@@ -97,7 +205,13 @@ impl Out<'_> {
 
     fn go(&mut self, from: DVec3, m: &Move, rpm: f64) {
         self.end_cycle();
+        if let Some(r) = self.job.roll && (from.y - m.to.y).abs() > 1e-7 {
+            let t = self.place(m.to, false);
+            self.swing(&t, r.long(from, m.to), m);
+            return;
+        }
         match m.how {
+            How::Lean(a) => self.lean(from, m, a),
             How::Thread(pitch) => {
                 let t = self.place(m.to, false);
                 let k = self.num(pitch);
@@ -129,14 +243,19 @@ impl Out<'_> {
                 if m.why == For::Rapid {
                     self.put(&format!("G0{t}"));
                 } else {
+                    let g = self.time(false);
                     let f = self.feed(m.feed, rpm);
-                    self.put(&format!("G1{t}{f}"));
+                    self.put(&format!("{g}G1{t}{f}"));
                 }
             }
         }
     }
 
     fn hole(&mut self, h: &Hole, over: f64, rpm: f64) -> Result<(), String> {
+        let g = self.time(false).trim();
+        if !g.is_empty() {
+            self.put(g);
+        }
         let full = !self.lathe && matches!(self.post, Post::LinuxCnc | Post::Mach3 | Post::Fanuc | Post::Haas);
         if let Some((pitch, left)) = h.tap {
             match self.post {
@@ -192,14 +311,16 @@ impl Out<'_> {
         let code = match h.tap { Some((_, true)) => "G74", Some(_) => "G84", None if h.ream => "G85", None if peck => "G83", None if h.dwell > 0.0 => "G82", None => "G81" };
         self.feed = None;
         let f = self.feed(h.feed, rpm);
-        let mut t = format!("G98 {code} X{} Y{} Z{} R{}", self.num(h.at.x), self.num(h.at.y), self.num(h.to), self.num(h.from));
+        self.at = [const { None }; 3];
+        let t = self.place(h.at.extend(h.to), true);
+        let mut t = format!("G98 {code}{t} R{}", self.num(h.from));
         if peck {
             let _ = write!(t, " Q{}", self.num(h.peck));
         } else if h.dwell > 0.0 && code == "G82" {
             t += &match self.post { Post::Fanuc | Post::Haas => format!(" P{}", (h.dwell * 1000.0).round()), _ => format!(" P{}", n(h.dwell)) };
         }
         self.put(&(t + &f));
-        self.at = [Some(self.num(h.at.x)), Some(self.num(h.at.y)), Some(self.num(over))];
+        self.at[2] = Some(self.num(over));
         self.cycle = true;
         Ok(())
     }
@@ -214,6 +335,15 @@ impl Out<'_> {
 pub fn turned(base: DMat3, now: DMat3, r: Rotary) -> Result<Option<[f64; 2]>, String> {
     if r == Rotary::None {
         return Ok(None);
+    }
+    if r.round() {
+        // One axis alone: X stays.
+        if base.x_axis.dot(now.x_axis) < 0.999999 {
+            return Err(format!("The {} axis turns the part about X only: X of this setup has to go the same way as in the first.", r.letter()));
+        }
+        let z = base.transpose() * now.z_axis;
+        let a = z.y.atan2(z.z).to_degrees();
+        return Ok(Some([if a <= -179.9999 { 180.0 } else { a }, 0.0]));
     }
     let up = base.transpose() * now.z_axis;
     let x = base.transpose() * now.x_axis;
@@ -242,6 +372,17 @@ pub fn write(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>) -> R
     let m = &job.cam.machine;
     let s = &job.cam.setups[job.setup];
     let lathe = s.kind == SetupKind::Lathe;
+    if job.roll.is_some() && !m.rotary.round() {
+        return Err("This setup turns the part in a rotary axis. Give the machine one: Define Machine, Rotary axis A or B.".into());
+    }
+    if paths.iter().any(Path::leans) {
+        if !m.rotary.table() {
+            return Err("A tool that leans needs a machine with a table that tilts and turns. Give it one: Define Machine, A and C or B and C.".into());
+        }
+        if tilt.is_some_and(|t| t.iter().any(|a| a.abs() > 1e-6)) {
+            return Err("A tool can only lean in a setup that looks the same way up as the first one: there the table stands level.".into());
+        }
+    }
     if lathe && matches!(m.post, Post::Grbl | Post::Mach3) && paths.iter().any(|p| p.steps.iter().any(|s| matches!(s, Step::Go(Move { how: How::Thread(_), .. })))) {
         return Err(format!("{} does not turn threads.", m.post.name()));
     }
@@ -273,7 +414,7 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
     let s = &job.cam.setups[job.setup];
     let post = m.post;
     let fanuc = matches!(post, Post::Fanuc | Post::Haas);
-    let mut o = Out { job, post, s: String::new(), line: 0, at: [const { None }; 3], feed: None, cycle: false, lathe };
+    let mut o = Out { job, post, s: String::new(), line: 0, at: [const { None }; 3], feed: None, cycle: false, lathe, timed: false, table: [0.0; 2], turned: [const { None }; 2], follows: false };
     if fanuc {
         o.s.push_str("%\nO0001\n");
     }
@@ -283,9 +424,13 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
     let u = if m.inch { "IN" } else { "MM" };
     let size = b.hi - b.lo;
     let (sx, sy, sz) = (o.num(size.x), o.num(size.y), o.num(size.z));
-    o.say(&if lathe { format!("BAR {} X {sz} {u}", o.num(b.bar.map_or(size.x, |b| b.1 * 2.0))) } else { format!("STOCK {sx} X {sy} X {sz} {u}") });
+    o.say(&if let Some(r) = job.roll { format!("BAR {} X {sx} {u}, IN THE {} AXIS", o.num(r.r * 2.0), m.rotary.letter()) } else if lathe { format!("BAR {} X {sz} {u}", o.num(b.bar.map_or(size.x, |b| b.1 * 2.0))) } else { format!("STOCK {sx} X {sy} X {sz} {u}") });
     let (zx, zy, zz) = (o.num(-b.lo.x), o.num(-b.lo.y), o.num(b.hi.z));
-    if lathe {
+    if let Some(r) = job.roll {
+        let z = o.num(r.zero);
+        o.say(&format!("ZERO IS {zx} FROM THE END OF THE BAR, {z} OVER ITS AXIS"));
+        o.say(&format!("{} TURNS THE PART ABOUT {}. CHECK FIRST THAT IT TURNS THE RIGHT WAY", m.rotary.letter(), if m.rotary == Rotary::B { "Y" } else { "X" }));
+    } else if lathe {
         o.say(&format!("ZERO IS {zz} BELOW THE FRONT OF THE BAR, ON ITS AXIS. {}", if post == Post::Grbl { "X IS A RADIUS" } else { "X IS A DIAMETER" }));
     } else {
         o.say(&format!("ZERO IS {zx} FROM THE LEFT, {zy} FROM THE FRONT, {zz} BELOW THE TOP OF THE STOCK"));
@@ -333,21 +478,38 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
     if tilt.is_some() || (m.changer || post != Post::Grbl) && fanuc {
         home(&mut o);
     }
-    if let Some([a, c]) = tilt {
+    if let Some([a, c]) = tilt.filter(|_| !paths.iter().any(Path::leans)) {
         if !fanuc {
             o.say("RAISE THE TOOL OUT OF THE WAY BEFORE THE TABLE TURNS");
             o.put("M0");
         }
-        let w = if m.rotary == Rotary::Ac { "A" } else { "B" };
-        o.say(&format!("TABLE: {w} TILTS AND C TURNS THE PART. ZERO OF {place} IS SET WITH IT TURNED"));
-        o.put(&format!("G0 {w}{a:.3} C{c:.3}"));
+        let w = m.rotary.letter();
+        if m.rotary.round() {
+            o.say(&format!("{w} TURNS THE PART. ZERO OF {place} IS SET WITH IT TURNED"));
+            let a = o.deg(a);
+            o.put(&format!("G0 {w}{a}"));
+        } else {
+            o.say(&format!("TABLE: {w} TILTS AND C TURNS THE PART. ZERO OF {place} IS SET WITH IT TURNED"));
+            let (a, c) = (o.deg(a), o.deg(c));
+            o.put(&format!("G0 {w}{a} C{c}"));
+        }
     }
     for (i, p) in paths.iter().enumerate() {
         let t = job.cam.tool(p.tool).ok_or("A tool is gone.")?;
         let turn = if p.ccw { "M4" } else { "M3" };
         o.end_cycle();
         o.say(&p.name);
+        if p.steps.iter().any(|s| matches!(s, Step::Wear(_))) {
+            o.say(if post == Post::Grbl { "THIS CONTROL KNOWS NO WEAR COMPENSATION: LEFT OUT" } else { "WEAR COMPENSATION: THE OFFSET HOLDS ONLY THE WEAR, 0 FOR A NEW TOOL" });
+        }
         let new = tool.is_none_or(|x| x.number != t.number);
+        let leans = p.leans();
+        // Before the table turns: over whatever the block may come to.
+        let safe = {
+            let q = DVec3::from(m.pivot);
+            let far = (0..8).map(|i| DVec3::new(if i & 1 == 0 { b.lo.x } else { b.hi.x }, if i & 2 == 0 { b.lo.y } else { b.hi.y }, if i & 4 == 0 { b.lo.z } else { b.hi.z }).distance(q)).fold(0.0, f64::max);
+            (q.z + far + s.clearance).max(over(p, job))
+        };
         if new {
             if tool.is_some() {
                 if coolant != Coolant::Off {
@@ -383,9 +545,44 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
         }
         o.feed = None;
         // The first place: first over it, then down, with the length of the tool.
-        let first = p.steps.first().map(|s| match s { Step::Go(m) => m.to, Step::Hole(h) => h.at.extend(over(p, job)) }).unwrap_or_default();
-        let high = if lathe { first } else { first.truncate().extend(first.z.max(over(p, job))) };
-        if new {
+        let first = p.steps.first().map(|s| match s { Step::Go(m) => m.to, Step::Hole(h) => h.at.extend(over(p, job)), Step::Wear(_) => DVec3::ZERO }).unwrap_or_default();
+        let mut high = if lathe { first } else { first.truncate().extend(first.z.max(over(p, job))) };
+        if leans {
+            let Some(Step::Go(Move { how: How::Lean(a), .. })) = p.steps.first() else { return Err("A leaning path without a beginning.".into()) };
+            let to = o.angles(*a);
+            o.say(&format!("5 AXES AT ONCE. {}", if m.tcp { "THE CONTROL KEEPS THE END OF THE TOOL IN PLACE" } else { "THE ZERO MUST LIE AS TOLD FROM WHERE THE AXES OF THE TABLE MEET" }));
+            if !m.tcp {
+                let v = m.pivot.map(|x| o.num(x));
+                o.say(&format!("THEY MEET AT X{} Y{} Z{} FROM THE ZERO", v[0], v[1], v[2]));
+            }
+            let z = o.num(safe);
+            if new && post != Post::Grbl && post != Post::Sinumerik { o.put(&format!("G43 H{} G0 Z{z}", t.number)) } else { o.put(&format!("G0 Z{z}")) }
+            o.at = [None, None, Some(z)];
+            let words = o.turn_words(to);
+            if !words.is_empty() {
+                o.put(&format!("G0{words}"));
+            }
+            if m.tcp {
+                match post {
+                    Post::Fanuc => o.put(&format!("G43.4 H{}", t.number)),
+                    Post::Haas => o.put(&format!("G234 H{}", t.number)),
+                    Post::Sinumerik => o.put("TRAORI"),
+                    _ => return Err(format!("{} does not follow a table by itself: switch that off in Define Machine, and give the place where its axes meet.", post.name())),
+                }
+                o.follows = true;
+                o.at = [const { None }; 3];
+            } else {
+                high = o.carried(first, to);
+                let t2 = o.place(high.truncate().extend(safe), false);
+                o.put(&format!("G0{t2}"));
+            }
+            let t2 = o.place(high, false);
+            if !t2.is_empty() {
+                o.put(&format!("G0{t2}"));
+            }
+            high = first;
+        }
+        if new && !leans {
             if lathe {
                 let t2 = o.place(high, true);
                 o.put(&format!("G0{t2}"));
@@ -396,10 +593,11 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
                 let t2 = o.place(high, false);
                 o.put(&format!("G0{t2}"));
             } else {
-                let (x, y, z) = (o.num(high.x), o.num(high.y), o.num(high.z));
+                let z = o.num(high.z);
                 o.put(&format!("G43 H{} G0 Z{z}", t.number));
-                o.put(&format!("G0 X{x} Y{y}"));
-                o.at = [Some(x), Some(y), Some(z)];
+                o.at = [None, None, Some(z)];
+                let t2 = o.place(high, false);
+                o.put(&format!("G0{t2}"));
             }
         }
         if p.coolant != coolant {
@@ -421,6 +619,44 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
                     o.hole(h, up, p.rpm).map_err(|e| format!("{}: {e}", p.name))?;
                     at = h.at.extend(up);
                 }
+                Step::Wear(side) => if post != Post::Grbl {
+                    // (On the line of the next move, which is a straight one.)
+                    o.end_cycle();
+                    o.put(&match side {
+                        Some(left) => { let g = if *left { "G41" } else { "G42" }; if post == Post::Sinumerik { g.into() } else { format!("{g} D{}", t.number) } }
+                        None => "G40".into(),
+                    });
+                }
+            }
+        }
+        let g = o.time(false).trim();
+        if !g.is_empty() {
+            o.put(g);
+        }
+        if leans {
+            // Up, and the table level again.
+            if o.follows {
+                o.put(match post { Post::Sinumerik => "TRAFOOF", _ => "G49" });
+                o.follows = false;
+                home(&mut o);
+                if !fanuc {
+                    let z = o.num(safe);
+                    o.put(&format!("G0 Z{z}"));
+                }
+            } else {
+                let z = o.num(safe);
+                o.put(&format!("G0 Z{z}"));
+            }
+            // (Whole turns stay as they are.)
+            let c = (o.table[1] / 360.0).round() * 360.0;
+            let words = o.turn_words([0.0, c]);
+            if !words.is_empty() {
+                o.put(&format!("G0{words}"));
+            }
+            o.at = [const { None }; 3];
+            if m.tcp && post != Post::Sinumerik {
+                let z = o.num(safe);
+                o.put(&format!("G43 H{} G0 Z{z}", t.number));
             }
         }
         tool = Some(t);

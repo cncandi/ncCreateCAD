@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// square to its face: the open one going on straight would cut it to a wedge
 /// far longer than the wall is thick.
 const SLIGHT: f64 = 0.866;
+/// Nor where faces are moved, less than about five degrees.
+const ALONG: f64 = 0.996;
 
 /// More patches than this are looked through first for those that count.
 const MANY: usize = 40;
@@ -31,7 +33,7 @@ const ENOUGH: f64 = 16.0;
 /// And how much more once there is an answer that will do, to be surer of it.
 const SURER: f64 = 2.0;
 /// How much where faces are moved: what has not come of it by then never did.
-const MOVED: f64 = 6.0;
+const MOVED: f64 = 9.0;
 
 /// And how much for all the ways one move is tried.
 const TOGETHER: f64 = 12.0;
@@ -158,7 +160,17 @@ impl<'a> Walls<'a> {
     /// Walls between the faces and the surfaces they are to have; those that
     /// keep theirs are open. `t`: how far apart they come at the most.
     pub fn between(b: &'a Body, to: Vec<Surf>, t: f64, open: &dyn Fn(&F) -> bool) -> Self {
-        Walls { to: Some(to), ..Walls::pushing(b, t, open) }
+        let mut w = Walls { to: Some(to), ..Walls::pushing(b, t, open) };
+        // (A face that moves goes on along the ones beside it that stay, unless
+        // it all but goes on into them.)
+        let uses = &w.uses;
+        w.slight.retain(|e| {
+            let Some([x, y]) = uses.get(e).map(|u| &u[..]) else { return true };
+            let c = &b.faces[x.0].loops[x.1][x.2].e;
+            let p = c.mid();
+            b.faces[x.0].normal(p).dot(b.faces[y.0].normal(p)) > ALONG
+        });
+        w
     }
     /// The same as `new` where faces are only moved, which must not take long.
     pub fn pushing(b: &'a Body, t: f64, open: &dyn Fn(&F) -> bool) -> Self {
@@ -278,11 +290,11 @@ impl<'a> Walls<'a> {
                 // wedge that is not under the face. (Not where it turns away
                 // only slightly: that wedge would lie all along under the open
                 // one, and shut it again. There the wall ends square.)
-                if self.to.is_none() && self.open[g] && turn < -1e-3 {
+                if self.open[g] && turn < -1e-3 {
                     if self.slight.contains(&(Arc::as_ptr(&c.e) as usize)) {
                         return None;
                     }
-                    return (near(k) && !on && e > -TOL && e < self.t && self.under(&self.b.faces[g], q) < -TOL).then_some((true, false));
+                    return (near(k) && !on && e > -TOL && (e < self.t || self.to.is_some()) && self.under(&self.b.faces[g], q) < -TOL).then_some((true, false));
                 }
                 // Past a round that is smaller than the wall is thick there
                 // is nothing left of it: the walls beside it go on until they

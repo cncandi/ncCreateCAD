@@ -201,10 +201,19 @@ fn enter(pen: &mut Pen, way: &[DVec2], s: &Strip, rim: &Rim, block: &Rim, h: &Ho
     let gap = 0.5;
     // Beside the block it goes straight down.
     let air = !block.has(first) && block.nearest(first, h.r).is_none();
-    pen.hop(first);
     if air || top <= z + 1e-6 || h.entry == Entry::Plunge && s.helix == 0.0 {
+        pen.hop(first);
         pen.rapid(first.extend((top + gap).min(pen.over)));
         pen.line(first.extend(z), For::Plunge);
+        return;
+    }
+    // Is it free beside the material? Then down there, and in from the side.
+    let free = |p: DVec2| !block.has(p) && block.nearest(p, h.r + 0.05).is_none() && rim.has(p) && rim.sees(p, first);
+    if s.helix == 0.0 && let Some(p) = [0.5, 1.0, 1.5, 2.0, 3.0].iter().flat_map(|k| (0..16).map(move |i| first + DVec2::from_angle(i as f64 * std::f64::consts::PI / 8.0) * h.r * *k)).find(|p| free(*p)) {
+        pen.hop(p);
+        pen.rapid(p.extend((top + gap).min(pen.over)));
+        pen.line(p.extend(z), For::Plunge);
+        pen.line(first.extend(z), For::Lead);
         return;
     }
     let mut round = s.helix;
@@ -227,6 +236,7 @@ fn enter(pen: &mut Pen, way: &[DVec2], s: &Strip, rim: &Rim, block: &Rim, h: &Ho
         return;
     }
     // Along the way itself, to and fro where it is open.
+    pen.hop(first);
     pen.rapid(first.extend((top + gap).min(pen.over)));
     ramp(pen, way, s.closed, (top + gap).min(pen.over), z, h.ramp);
 }
