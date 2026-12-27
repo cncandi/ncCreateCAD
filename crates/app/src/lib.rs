@@ -64,6 +64,7 @@ mod side;
 mod tabs;
 mod tablet;
 mod sim;
+mod cam;
 mod sketch_mode;
 mod sketch3d;
 mod spline_ui;
@@ -171,7 +172,7 @@ pub fn run() {
             )
                 .chain(),
         )
-        .add_systems(Update, print::system.after(commands::rebuild_system))
+        .add_systems(Update, (print::system, cam::system, cam::fixtures).after(commands::rebuild_system))
         .add_systems(Update, (debug_automation, close_window, platform::keep_work))
         .add_plugins((desktop_only, splash::plugin))
         .run();
@@ -243,7 +244,7 @@ fn body_color(cad: Res<state::Cad>, q: Query<&MeshMaterial3d<StandardMaterial>, 
     }
     let Ok(h) = q.single() else { return };
     // Analysis colors must not be tinted.
-    let plain = !cad.sim.showing() && match &cad.eval.section {
+    let plain = !cad.sim.showing() && !cad.cam.showing() && match &cad.eval.section {
         Some(s) => s.colors.is_empty(),
         None => cad.eval.tri_colors.is_empty() && cad.tint.is_empty(),
     };

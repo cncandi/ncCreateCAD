@@ -849,6 +849,19 @@ impl Kernel {
         Ok(self.mesh_some(Some(bodies), name)?.into_iter().map(|b| b.0).collect())
     }
 
+    /// Triangles of some bodies, within `off` mm of the true shape, each
+    /// with the `FaceInfo::id` of its face.
+    pub fn mesh_fine(&self, bodies: &[usize], off: f64) -> Result<Vec<([DVec3; 3], u64)>, String> {
+        guarded(|| {
+            let mut out = vec![];
+            for (_, s) in self.last.body.iter().enumerate().filter(|(i, _)| bodies.contains(i)) {
+                let mesh = Solid::mesh([s], Tessellation { deflection_linear: off, deflection_angular: 0.2, relative_linear: false }).map_err(|e| format!("{e:?}"))?;
+                out.extend(mesh.indices.chunks_exact(3).enumerate().map(|(k, t)| ([t[0], t[1], t[2]].map(|i| d(mesh.vertices[i])), mesh.face_ids.get(k).copied().unwrap_or(0))));
+            }
+            Ok(out)
+        })
+    }
+
     fn mesh_some(&self, only: Option<&[usize]>, name: &dyn Fn(usize) -> String) -> Result<Vec<(mendy_document::export::MeshBody, Vec<u32>)>, String> {
         guarded(|| {
             let mut out = vec![];

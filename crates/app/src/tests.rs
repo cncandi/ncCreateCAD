@@ -4184,3 +4184,212 @@ fn one_body_exported() {
     r.step();
     assert_eq!(grid_plane(r.cad(), &mut held), floor);
 }
+
+/// Clamps go where they are put, X along an edge, and a second setup is the
+/// other side of the first.
+#[test] fn cam_fixtures_and_orientations() {
+    use crate::cam::{self, What};
+    use mendy_document::cam::{HoldKind, SetupKind, Stock};
+    let ctx = bevy_egui::egui::Context::default();
+    let mut r = Rig::new();
+    r.block();
+    r.cad().home = false;
+    r.cad().cm_tab = crate::state::CmTab::Cam;
+    cam::new_setup(r.cad(), SetupKind::Mill);
+    // An edge along the other side: X follows it.
+    let of = |r: &mut Rig| { let c = r.cad(); let e = c.cam.edit.as_ref().unwrap(); cam::frame_of(c, &e.cam, e.cam.setups.len() - 1).0.axes };
+    let before = of(&mut r);
+    let edge = r.cad().out.edges.iter().position(|e| { let e = e.edge_ref(); let d = (e.b - e.a).normalize(); d.dot(before.y_axis).abs() > 0.999 }).unwrap();
+    r.cad().selection = vec![Sel::Edge(edge)];
+    cam::frame(&ctx, r.cad());
+    assert!(of(&mut r).x_axis.dot(before.y_axis).abs() > 0.999 && cam::lit(r.cad()).1 == vec![edge]);
+    r.cad().selection = vec![Sel::Edge(edge)];
+    cam::frame(&ctx, r.cad());
+    assert_eq!(of(&mut r), before);
+    cam::accept(r.cad());
+    // A strap, put at the front.
+    cam::new_hold(r.cad(), HoldKind::Clamp);
+    let c = r.cad().cam.edit.clone().unwrap();
+    let (_, b) = cam::frame_of(r.cad(), &c.cam, 0);
+    let mut h = c.cam.setups[0].holds[0].clone();
+    let front = glam::DVec2::new((b.lo.x + b.hi.x) / 2.0, b.lo.y + 3.0);
+    cam::put_hold(&mut h, &b, front);
+    assert_eq!(h.turned, 270.0);
+    r.cad().cam.edit.as_mut().unwrap().cam.setups[0].holds[0] = h;
+    cam::accept(r.cad());
+    // The jaws press on the side that is clicked.
+    cam::new_hold(r.cad(), HoldKind::Vise);
+    for (x, turned) in [(before.x_axis, 90.0), (before.y_axis, 0.0)] {
+        let f = r.cad().out.faces.iter().position(|f| f.normal.dot(x) > 0.999).unwrap();
+        r.cad().selection = vec![Sel::Face(f)];
+        cam::frame(&ctx, r.cad());
+        let e = r.cad().cam.edit.as_ref().unwrap();
+        assert!((e.cam.setups[0].holds[1].turned - turned).abs() < 1e-6, "{:?}", e.cam.setups[0].holds[1]);
+    }
+    cam::accept(r.cad());
+    assert_eq!(r.cad().doc.cam.as_ref().unwrap().setups[0].holds.len(), 2);
+    cam::new_opposite(r.cad(), 0);
+    let s = r.cad().cam.edit.as_ref().unwrap().cam.setups[1].clone();
+    assert!(s.stock == Stock::Before && of(&mut r).z_axis.distance(-before.z_axis) < 1e-9);
+    assert!(matches!(r.cad().cam.edit.as_ref().unwrap().what, What::Setup(1)));
+}
+
+fn cut_paths(r: &mut Rig, setup: usize) {
+    use crate::cam;
+    let ctx = bevy_egui::egui::Context::default();
+    cam::ask(r.cad(), setup);
+    let (begin, mut n, mut was) = (std::time::Instant::now(), 0, String::new());
+    while r.cad().cam.busy() && begin.elapsed().as_secs() < 300 {
+        if let Some((what, _)) = r.cad().cam.progress() && what != was {
+            println!("    {:.1} s {what}", begin.elapsed().as_secs_f64());
+            was = what;
+        }
+        r.0.run_system_once(commands::rebuild_system).unwrap();
+        r.0.run_system_once(cam::system).unwrap();
+        cam::frame(&ctx, r.cad());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        n += 1;
+    }
+    assert!(n > 0 && !r.cad().cam.busy(), "it takes too long: {was} {:?}", (r.cad().lent, r.cad().needs_rebuild));
+}
+
+/// The CAM of a part as the user makes it: a setup, operations with clicked
+/// faces, toolpaths, the simulation, and the program that says what it is.
+#[test] fn cam_from_clicks_to_the_program() {
+    use crate::cam::{self, What};
+    use mendy_document::cam::{OpKind, SetupKind};
+    let ctx = bevy_egui::egui::Context::default();
+    let mut r = Rig::new();
+    r.block();
+    r.cad().home = false;
+    r.cad().cm_tab = crate::state::CmTab::Cam;
+    cam::new_op(r.cad(), OpKind::Pocket);
+    assert!(r.cad().cam.edit.is_none() && r.cad().doc.cam.is_none(), "there is no setup yet");
+    cam::new_setup(r.cad(), SetupKind::Mill);
+    assert!(r.cad().doc.cam.is_none(), "not before OK");
+    // Lying flat: 10 mm along Z is the thinnest.
+    let up = r.cad().cam.edit.as_ref().unwrap().cam.setups[0].up;
+    assert_eq!(up.toward, mendy_document::simulation::Toward::Z);
+    // A click on a side turns it, and once more back.
+    let side = r.cad().out.faces.iter().position(|f| f.normal.x > 0.9).unwrap();
+    for n in [1, 0] {
+        r.cad().selection = vec![Sel::Face(side)];
+        cam::frame(&ctx, r.cad());
+        assert_eq!(cam::lit(r.cad()).0.len(), n);
+    }
+    cam::accept(r.cad());
+    assert_eq!(r.cad().doc.cam.as_ref().unwrap().setups.len(), 1);
+    // With the face selected first.
+    let top = r.cad().out.faces.iter().position(|f| f.normal.z > 0.9).unwrap();
+    r.cad().selection = vec![Sel::Face(top)];
+    cam::new_op(r.cad(), OpKind::Face);
+    assert_eq!(cam::lit(r.cad()).0, vec![top]);
+    cam::accept(r.cad());
+    cam::new_op(r.cad(), OpKind::Contour);
+    cam::accept(r.cad());
+    assert!(cam::programs(r.cad()).is_err(), "nothing is made yet");
+    cut_paths(&mut r, 0);
+    assert_eq!(r.cad().cam.error, None);
+    let d = r.cad().cam.result().unwrap().clone();
+    println!("{:?} {:?} {}", d.failed, d.trial.problems, cam::clock(d.minutes()));
+    assert!(!d.bad() && d.paths.len() == 2 && cam::fresh(r.cad(), &d));
+    assert!(d.off().0 < 0.05 && d.off().1 < 0.02, "{:?}", d.off());
+    assert!(cam::lines(r.cad()).len() > 2);
+    let p = cam::programs(r.cad()).unwrap();
+    assert!(p.iter().all(|p| p.text.to_uppercase().contains("EXPERIMENTAL")), "{}", &p[0].text[..300]);
+    // The stock, from the whole block to the part.
+    let volume = |r: &mut Rig| -> f64 {
+        cam::stock_now(r.cad());
+        let m = cam::model(r.cad()).expect("the stock");
+        let p = m.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+        let at = |i: usize| bevy::math::Vec3::from(p[i]).as_dvec3();
+        let ids: Vec<usize> = match m.indices() { Some(i) => i.iter().collect(), None => (0..p.len()).collect() };
+        ids.chunks(3).map(|t| at(t[0]).dot(at(t[1]).cross(at(t[2]))) / 6.0).sum()
+    };
+    r.cad().cam.stock = true;
+    r.cad().cam.at = 0;
+    let whole = volume(&mut r);
+    assert!((whole / (44.0 * 24.0 * 11.0) - 1.0).abs() < 0.02, "{whole}");
+    let mut last = whole;
+    for k in [1, 2, 4] {
+        r.cad().cam.at = d.trial.bits.len() * k / 4;
+        let v = volume(&mut r);
+        assert!(v < last + 1.0, "{v} after {last}");
+        last = v;
+    }
+    assert!((7950.0..whole * 0.95).contains(&last), "{last}");
+    // Going back is the same as never having been further.
+    r.cad().cam.at = d.trial.bits.len() / 4;
+    let a = volume(&mut r);
+    r.cad().cam.at = 0;
+    volume(&mut r);
+    r.cad().cam.at = d.trial.bits.len() / 4;
+    assert!((volume(&mut r) - a).abs() < 1e-3);
+    // Played to its end.
+    (r.cad().cam.at, r.cad().cam.play, r.cad().cam.speed) = (0, true, 1e6);
+    cam::frame(&ctx, r.cad());
+    assert!(r.cad().cam.at > 0);
+    r.cad().cam.hide();
+    // Kept with the part.
+    let back = Document::from_json(&r.cad().doc.to_json()).unwrap();
+    assert_eq!(back.cam, r.cad().doc.cam);
+    // Another name changes nothing, another depth does.
+    cam::change(r.cad(), |c| c.setups[0].name = "First".into());
+    assert!(cam::fresh(r.cad(), &d));
+    cam::edit(r.cad(), What::Op(0, 1));
+    r.cad().cam.edit.as_mut().unwrap().cam.setups[0].ops[1].step_down = 1.0;
+    cam::accept(r.cad());
+    assert!(!cam::fresh(r.cad(), &d) && cam::programs(r.cad()).unwrap_err().contains("again"));
+    r.cad().undo();
+    r.step();
+    assert_eq!(r.cad().doc.cam.as_ref().unwrap().setups[0].ops[1].step_down, d.cam.setups[0].ops[1].step_down);
+    // A tool that is too short is told, and no program written.
+    cut_paths(&mut r, 0);
+    assert!(cam::programs(r.cad()).is_ok());
+    cam::change(r.cad(), |c| { let n = c.setups[0].ops[1].tool; let t = c.tools.iter_mut().find(|t| t.number == n).unwrap(); (t.flute, t.length) = (4.0, 5.0); });
+    cut_paths(&mut r, 0);
+    let e = cam::programs(r.cad()).unwrap_err();
+    println!("{e}");
+    // Cancel leaves nothing behind.
+    let before = r.cad().doc.cam.clone();
+    cam::new_op(r.cad(), OpKind::Drill);
+    r.cad().cam.edit = None;
+    assert_eq!(r.cad().doc.cam, before);
+}
+
+/// Real parts, their files in MENDY_CAM_PARTS separated by colons: the usual
+/// operations are made of each, and none cuts into it.
+#[test] #[ignore] fn cam_of_real_parts() {
+    use crate::cam;
+    let list = std::env::var("MENDY_CAM_PARTS").unwrap_or_default();
+    let mut wrong = vec![];
+    for f in list.split(':').filter(|f| !f.is_empty()) {
+        let name = std::path::Path::new(f).file_stem().unwrap().to_string_lossy().into_owned();
+        let Ok(doc) = Document::from_json(&std::fs::read_to_string(f).unwrap()) else { println!("{name}: not read"); continue };
+        let mut r = Rig::new();
+        r.cad().doc = doc;
+        r.cad().needs_rebuild = true;
+        r.cad().home = false;
+        let begin = std::time::Instant::now();
+        r.step();
+        while (r.cad().lent || r.cad().needs_rebuild) && begin.elapsed().as_secs() < 120 { r.step(); }
+        println!("{name}: built in {:.1} s, {} faces, {:?}", begin.elapsed().as_secs_f64(), r.cad().out.faces.len(), (r.cad().lent, r.cad().needs_rebuild, &r.cad().out.errors));
+        r.cad().doc.cam = None;
+        cam::plan_usual(r.cad());
+        let begin = std::time::Instant::now();
+        cut_paths(&mut r, 0);
+        let took = begin.elapsed().as_secs_f64();
+        if let Some(e) = r.cad().cam.error.clone() {
+            println!("{name}: {e}");
+            wrong.push(name);
+            continue;
+        }
+        let d = r.cad().cam.result().unwrap().clone();
+        println!("{name}: {took:.1} s, {} toolpaths, {}, left and cut in {:.3?}", d.paths.len(), cam::clock(d.minutes()), d.off());
+        for (i, p) in d.paths.iter().enumerate() { println!("    ok {} [{}]: {} {}", p.name, d.cam.tool(p.tool).unwrap().name, cam::clock(d.trial.minutes[i]), p.notes.join(" ")); }
+        for (i, e) in &d.failed { println!("    {}: {e}", d.cam.setups[0].ops[*i].name); }
+        for p in &d.trial.problems { println!("    {}{}: {} at {:.1}", if p.bad { "BAD " } else { "" }, d.paths[p.path].name, p.text, p.at); }
+        if d.bad() { wrong.push(name); }
+    }
+    println!("to be mended: {wrong:?}");
+}

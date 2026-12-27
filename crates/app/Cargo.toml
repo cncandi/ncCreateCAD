@@ -31,6 +31,7 @@ glam.workspace = true
 mendy-photo = { path = "../photo" }
 # The solver of the Simulation tab.
 mendy-fea = { path = "../fea" }
+mendy-cam = { path = "../cam" }
 serde.workspace = true
 serde_json.workspace = true
 # Must be listed here: Bevy's macros do not look at the target sections below.

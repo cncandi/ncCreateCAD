@@ -1962,6 +1962,142 @@ mod tests {
         assert!(ai.raw("simulate", json!({ "loads": [{ "type": "force", "value": 5 }] }))["isError"] == true);
     }
 
+    #[test]
+    fn skill_cam_example() {
+        let dir = scratch("cam");
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        let r = ai.ok("batch", skill_blocks("mendy-cam", "SKILL.md", &dir).remove(0));
+        let done = |ai: &mut Ai, mut v: Value| {
+            for _ in 0..60 {
+                if v["running"].is_null() {
+                    break;
+                }
+                v = ai.ok("cam_results", json!({}));
+            }
+            v
+        };
+        let v = r["steps"].as_array().unwrap().last().unwrap()["result"].clone();
+        let v = done(&mut ai, v);
+        println!("{v:#}");
+        assert_eq!((v["may_be_written"].clone(), v["toolpaths"].as_array().unwrap().len()), (json!(true), 4), "{v}");
+        assert!(v["cut_into_the_part_mm"].as_f64().unwrap() < 0.03, "{v}");
+        // Square corners: they stand as high as the pocket is deep.
+        assert!((5.5..6.5).contains(&v["left_over_the_part_mm"].as_f64().unwrap()), "{v}");
+        let file = dir.join("plate.nc");
+        let p = ai.ok("cam_program", json!({ "save": file.to_string_lossy() }));
+        let files = p["saved"].as_array().unwrap();
+        // Grbl does not change tools: end mill, drill, end mill again.
+        assert_eq!(files.len(), 3, "{p}");
+        for f in files {
+            let t = std::fs::read_to_string(f.as_str().unwrap()).unwrap();
+            assert!(t.to_uppercase().contains("EXPERIMENTAL") && t.contains("G21") && t.contains("M30") || t.contains("M2"), "{t}");
+        }
+        // Changed by name; a mistake changes nothing.
+        let half = ai.ok("cam", json!({ "operations": [{ "name": "Pocket1", "step_down": 1 }] }));
+        let half = done(&mut ai, half);
+        assert!(half["minutes"].as_f64() > v["minutes"].as_f64(), "{half}");
+        for wrong in [json!({ "operations": [{ "name": "Pocket1", "stepdown": 1 }] }), json!({ "operations": [{ "type": "Polish" }] }), json!({ "operations": [{ "type": "Turn Rough" }] }), json!({ "operations": [{ "type": "V-Carve", "tool": 1 }] })] {
+            assert!(ai.raw("cam", wrong.clone())["isError"] == true, "{wrong}");
+        }
+        let after = ai.ok("cam_results", json!({}));
+        assert_eq!((&after["setups"], after["up_to_date"].clone()), (&half["setups"], json!(true)));
+        // The other side is a setup of its own.
+        // Nothing more stands on it, and it says so; a block of its own has more.
+        let under = ai.ok("cam", json!({ "setup": { "up": "-y" }, "operations": [{ "type": "Face Mill" }] }));
+        let under = done(&mut ai, under);
+        assert!(under["failed"][0]["why"].as_str().unwrap().contains("nothing to take off"), "{under}");
+        assert!(ai.raw("cam", json!({ "setup": { "name": "Mill Setup 2", "stock": "after" } }))["isError"] == true);
+        let under = ai.ok("cam", json!({ "setup": { "name": "Mill Setup 2", "stock": { "block": [2, 2, 2, 2, 0, 1] } } }));
+        let under = done(&mut ai, under);
+        assert_eq!((under["setups"].as_array().unwrap().len(), under["may_be_written"].clone()), (2, json!(true)), "{under}");
+        assert!(ai.ok("cam_program", json!({ "setup": "Mill Setup 1" }))["programs"][0]["lines"].as_u64() > Some(20));
+    }
+
+    /// A shaft with a groove, turned from a bar and cut off.
+    #[test]
+    fn cam_on_a_lathe() {
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        ai.ok("batch", json!({ "commands": [
+            { "command": "cylinder", "params": { "diameter": 30, "height": 20, "base": [0, 0, 0], "axis": "x" } },
+            { "command": "cylinder", "params": { "diameter": 20, "height": 30, "base": [20, 0, 0], "axis": "x" } },
+            { "command": "cylinder", "params": { "diameter": 8, "height": 25, "base": [25, 0, 0], "axis": "x", "cut": true } },
+        ] }));
+        let mut v = ai.ok("cam", json!({
+            "machine": { "post": "Fanuc", "max_rpm": 3000 },
+            "setup": { "type": "lathe", "up": "x", "face": [35, 10, 0] },
+            "operations": [{ "type": "Turn Face" }, { "type": "Turn Rough" }, { "type": "Turn Finish" }, { "type": "Drill", "tool": { "kind": "Drill", "diameter": 8 } }, { "type": "Cut Off" }],
+        }));
+        for _ in 0..30 {
+            if v["running"].is_null() { break; }
+            v = ai.ok("cam_results", json!({}));
+        }
+        println!("{v:#}");
+        assert_eq!((v["may_be_written"].clone(), v["toolpaths"].as_array().unwrap().len()), (json!(true), 5), "{v}");
+        assert!(v["cut_into_the_part_mm"].as_f64().unwrap() < 0.03, "{v}");
+        let p = ai.ok("cam_program", json!({}));
+        println!("{p:#}");
+        assert!(p.to_string().to_uppercase().contains("EXPERIMENTAL"));
+    }
+
+    /// Two setups: the first in clamps, the second turned over in a vise, going
+    /// on with what the first left.
+    #[test]
+    fn cam_in_a_vise_and_turned_over() {
+        let mut ai = Ai::new();
+        ai.ok("new_document", json!({ "kind": "part" }));
+        ai.ok("batch", json!({ "commands": [
+            { "command": "box", "params": { "size": [80, 20, 50], "center": [0, 10, 0] } },
+            { "command": "box", "params": { "size": [50, 6, 25], "center": [0, 17, 0], "cut": true } },
+            { "command": "box", "params": { "size": [30, 5, 20], "center": [0, 2.5, 0], "cut": true } },
+        ] }));
+        let wait = |ai: &mut Ai, mut v: Value| {
+            for _ in 0..60 {
+                if v["running"].is_null() { break; }
+                v = ai.ok("cam_results", json!({}));
+            }
+            v
+        };
+        let mill = json!({ "kind": "EndMill", "diameter": 8, "length": 40 });
+        let v = ai.ok("cam", json!({
+            "setup": { "type": "mill", "up": "y", "stock": { "block": [3, 3, 3, 3, 2, 1] } },
+            "fixtures": [{ "type": "Vise", "grip": 4 }],
+            "operations": [{ "type": "Face Mill", "tool": mill }, { "type": "Area Clearance", "tool": mill, "pattern": "Adaptive", "leave": 0, "leave_floor": 0, "depth": 15 }],
+        }));
+        let v = wait(&mut ai, v);
+        assert_eq!(v["may_be_written"], true, "{v:#}");
+        // Turned over, held at its finished sides; the first is not made again.
+        let v = ai.ok("cam", json!({
+            "setup": { "opposite": "Mill Setup 1" },
+            "fixtures": [{ "type": "Vise", "grip": 10 }, { "type": "Clamp" }, { "name": "Clamp1", "delete": true }],
+            "operations": [{ "type": "Area Clearance", "tool": mill, "pattern": "Adaptive", "leave": 0, "leave_floor": 0, "depth": 5 }],
+        }));
+        let v = wait(&mut ai, v);
+        println!("{v:#}");
+        assert_eq!((v["setup"].clone(), v["may_be_written"].clone()), (json!("Mill Setup 2"), json!(true)), "{v:#}");
+        assert_eq!(v["setups"][1]["fixtures"], json!(["Vise1"]));
+        assert!(v["left_over_the_part_mm"].as_f64().unwrap() < 5.5 && v["cut_into_the_part_mm"].as_f64().unwrap() < 0.05, "{v:#}");
+        let p = ai.ok("cam_program", json!({})).to_string();
+        assert!(p.contains("VISE1 UP TO Z"), "{p}");
+        // The job report: a sheet or more for each setup, with its pictures.
+        let to = scratch("cam-report").join("job.pdf");
+        let p = ai.ok("cam_program", json!({ "report": to.to_string_lossy() }));
+        assert_eq!(p["report"], json!(to.to_string_lossy()));
+        let b = std::fs::read(&to).unwrap();
+        let count = |w: &[u8]| b.windows(w.len()).filter(|x| *x == w).count();
+        assert!(count(b"/Type /Page ") >= 2 && count(b"/Subtype /Image") == 6, "{} {}", count(b"/Type /Page "), count(b"/Subtype /Image"));
+        if let Ok(keep) = std::env::var("MENDY_CAM_REPORT") {
+            std::fs::copy(&to, keep).unwrap();
+        }
+        // A strap in the middle of the pocket: gone around, and never touched.
+        let v = ai.ok("cam", json!({ "setup": { "name": "Mill Setup 2" }, "fixtures": [{ "type": "Clamp", "at": [0, 0], "turned": 0 }] }));
+        let v = wait(&mut ai, v);
+        assert!(!v["problems"].to_string().contains("runs into"), "{v:#}");
+        assert!(v["left_over_the_part_mm"].as_f64().unwrap() > 4.9, "{v:#}");
+        assert!(ai.fails("cam", json!({ "fixtures": [{ "type": "Chuck" }] })).contains("does not go"));
+    }
+
     /// The same bracket falls, stands in the wind and gets lighter.
     #[test]
     fn simulation_of_a_fall_wind_and_less_material() {

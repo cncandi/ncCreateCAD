@@ -1076,6 +1076,9 @@ pub struct Document {
     /// Simulation studies. Nothing to the model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub studies: Vec<crate::simulation::Study>,
+    /// How it is cut on a machine. Nothing to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cam: Option<Box<crate::cam::Cam>>,
 }
 
 /// A folder of the tree, as SolidWorks' Add to New Folder makes.
@@ -1118,7 +1121,7 @@ impl Document {
     }
 
     pub fn new(name: &str) -> Self {
-        Document { name: name.into(), features: vec![], next_id: 1, rollback: None, counters: HashMap::new(), color: default_color(), globals: vec![], links: vec![], suppress: vec![], material: None, hidden: vec![], isolated: None, body_names: vec![], shown: vec![], units: Default::default(), look: None, paints: vec![], decals: vec![], scene: None, configs: Default::default(), props: vec![], views: vec![], folders: vec![], recent: vec![], studies: vec![] }
+        Document { name: name.into(), features: vec![], next_id: 1, rollback: None, counters: HashMap::new(), color: default_color(), globals: vec![], links: vec![], suppress: vec![], material: None, hidden: vec![], isolated: None, body_names: vec![], shown: vec![], units: Default::default(), look: None, paints: vec![], decals: vec![], scene: None, configs: Default::default(), props: vec![], views: vec![], folders: vec![], recent: vec![], studies: vec![], cam: None }
     }
 
     /// The folder a feature is in.

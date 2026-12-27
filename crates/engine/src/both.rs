@@ -385,6 +385,10 @@ impl Kernel {
         if self.own { self.ours.mesh_bodies_faces(name) } else { self.occt.mesh_bodies_faces(name) }
     }
 
+    pub fn mesh_fine(&self, bodies: &[usize], off: f64) -> Result<Vec<([mendy_document::DVec3; 3], u64)>, String> {
+        if self.own { self.ours.mesh_fine(bodies, off) } else { self.occt.mesh_fine(bodies, off) }
+    }
+
     pub fn has_sheet(&self) -> bool {
         if self.own { self.ours.has_sheet() } else { self.occt.has_sheet() }
     }

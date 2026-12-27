@@ -31,7 +31,7 @@ pub fn part_input(mut cad: ResMut<Cad>, vi: Res<ViewInfo>, buttons: Res<ButtonIn
         return;
     }
     let Some(cur) = vi.cursor else { return };
-    if drag_handle(&mut cad, &vi, cur, &buttons) || drag_trim(&mut cad, &vi, cur, &buttons) || crate::evaluate::drag_section(&mut cad, &vi, cur, &buttons) {
+    if drag_handle(&mut cad, &vi, cur, &buttons) || drag_trim(&mut cad, &vi, cur, &buttons) || crate::evaluate::drag_section(&mut cad, &vi, cur, &buttons) || crate::cam::drag(&mut cad, &vi, cur, &buttons) {
         cad.hover = None;
         return;
     }
@@ -414,7 +414,7 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
     if keys.just_pressed(KeyCode::KeyS) && !assembly {
         cad.shortcut_bar = if cad.shortcut_bar.is_some() { None } else { vi.cursor };
     }
-    if cad.sim.edit.is_some() && !assembly {
+    if (cad.sim.edit.is_some() || cad.cam.edit.is_some()) && !assembly {
         // A fixture or load is open: Enter and Esc are for it (`sim::frame`).
         return;
     }

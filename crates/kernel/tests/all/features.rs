@@ -775,3 +775,37 @@ fn sweep_options() {
     d.add_feature(FeatureKind::Sweep { profile, path, cut: false, more: SweepMore { guides: vec![guide], ..Default::default() } });
     near(vol(&d), PI * 40. / 3. * (25. + 50. + 100.), 1e-3);
 }
+
+/// Triangles for toolpaths: closed, and within the asked distance of the
+/// true shape, however big it is.
+#[test]
+fn triangles_as_fine_as_asked() {
+    let mut d = Document::new("t");
+    let s = sketch(&mut d, circle(0., 0., 40.), PlaneRef::Std(StdPlane::Front));
+    d.add_feature(FeatureKind::Extrude { sketch: s, params: ExtrudeParams { depth: 10., ..Default::default() }, cut: false });
+    let mut k = Kernel::new();
+    let o = k.rebuild(&d, None);
+    assert!(o.errors.is_empty(), "{:?}", o.errors);
+    for off in [0.1, 0.01] {
+        let t = k.mesh_fine(&[0], off).unwrap();
+        let volume: f64 = t.iter().map(|(t, _)| t[0].dot(t[1].cross(t[2])) / 6.).sum();
+        let want = PI * 1600. * 10.;
+        assert!(volume < want + 1e-6 && want - volume < 2. * PI * 40. * 10. * off, "{off}: {volume} of {want}");
+        let mut round = 0;
+        for (t, id) in &t {
+            assert!(o.faces.iter().any(|f| f.id == *id));
+            // The flat ends are exact, however their triangles lie.
+            if (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().z.abs() > 0.5 {
+                continue;
+            }
+            round += 1;
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let m = (a + b) / 2.;
+                let on_rim = [a, b].iter().all(|p| (p.truncate().length() - 40.).abs() < 1e-6) && a.truncate().distance(b.truncate()) < 20.;
+                assert!(!on_rim || 40. - m.truncate().length() < off * 1.01, "{off}: {}", 40. - m.truncate().length());
+            }
+        }
+        assert!(round > 20, "{round}");
+    }
+    assert!(k.mesh_fine(&[], 0.1).unwrap().is_empty());
+}

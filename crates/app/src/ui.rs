@@ -205,7 +205,7 @@ pub fn ui_system(
             left_panel(&mut root, &mut cad);
         }
     } else {
-        let wanted = cad.pm.is_some() || cad.sim.edit.is_some() || cad.look_edit.is_some() || cad.sketch.as_ref().is_some_and(|s| s.tool.waits());
+        let wanted = cad.pm.is_some() || cad.sim.edit.is_some() || cad.cam.edit.is_some() || cad.look_edit.is_some() || cad.sketch.as_ref().is_some_and(|s| s.tool.waits());
         if crate::side::shown(&mut cad, wanted) {
             left_panel(&mut root, &mut cad);
         }
@@ -220,6 +220,8 @@ pub fn ui_system(
     if !recording {
         crate::sim::frame(&ctx, &mut cad);
         crate::sim::overlay(&ctx, vp, &mut cad, &vi);
+        crate::cam::frame(&ctx, &mut cad);
+        crate::cam::overlay(&ctx, vp, &mut cad, &vi);
     }
     draw_overlays(&ctx, &painter, vp, &mut cad, &vi, &viz, &mut labels);
     if !recording {
@@ -976,6 +978,7 @@ fn ribbon_tab_own(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
             }
         }
         CmTab::Simulation => crate::sim::ribbon(ui, cad, big),
+        CmTab::Cam => crate::cam::ribbon(ui, cad, big),
         CmTab::Render => crate::photo::ribbon(ui, cad, big),
         CmTab::Plugins => {
             if !crate::plugins::has_ribbon() {
@@ -1374,10 +1377,11 @@ pub fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
         }
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, Color32::from_rgb(205, 208, 214)));
         // The study below the features, as wide.
-        if !show_pm && !display && !configs && !cad.in_assembly() && cad.sketch.is_none() && (cad.cm_tab == CmTab::Simulation || cad.sim.open.is_some()) {
+        if !show_pm && !display && !configs && !cad.in_assembly() && cad.sketch.is_none() && (matches!(cad.cm_tab, CmTab::Simulation | CmTab::Cam) || cad.sim.open.is_some()) {
             let h = ui.available_height();
-            egui::Panel::bottom("sim_tree").resizable(true).default_size(h * 0.55).size_range(60.0..=(h - 60.0).max(61.0)).frame(egui::Frame::new().fill(TREE_BG).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("sim_scroll").auto_shrink([false, false]).show(ui, |ui| crate::sim::tree(ui, cad));
+            let cam = cad.cm_tab == CmTab::Cam;
+            egui::Panel::bottom(if cam { "cam_tree" } else { "sim_tree" }).resizable(true).default_size(h * 0.55).size_range(60.0..=(h - 60.0).max(61.0)).frame(egui::Frame::new().fill(TREE_BG).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt(if cam { "cam_scroll" } else { "sim_scroll" }).auto_shrink([false, false]).show(ui, |ui| if cam { crate::cam::tree(ui, cad) } else { crate::sim::tree(ui, cad) });
             });
         }
         egui::ScrollArea::vertical().id_salt(if show_pm { "pm_scroll" } else if display { "display_scroll" } else if configs { "config_scroll" } else { "tree_scroll" }).auto_shrink([false, false]).show(ui, |ui| {
@@ -1393,6 +1397,8 @@ pub fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
                 property_manager(ui, cad);
             } else if cad.sim.edit.is_some() {
                 crate::sim::editor(ui, cad);
+            } else if cad.cam.edit.is_some() {
+                crate::cam::editor(ui, cad);
             } else {
                 sketch_pm(ui, cad);
             }
@@ -1402,7 +1408,7 @@ pub fn left_panel(ui: &mut egui::Ui, cad: &mut Cad) {
 
 /// Is there something for the PropertyManager to show?
 fn pm_wanted(cad: &Cad) -> bool {
-    cad.pm.is_some() || cad.sim.edit.is_some() || cad.sketch.as_ref().is_some_and(|s| s.tool != SketchTool::Select || cad.selection.iter().any(|x| matches!(x, Sel::SkEntity(_) | Sel::SkPoint(_) | Sel::SkConstraint(_))))
+    cad.pm.is_some() || cad.sim.edit.is_some() || cad.cam.edit.is_some() || cad.sketch.as_ref().is_some_and(|s| s.tool != SketchTool::Select || cad.selection.iter().any(|x| matches!(x, Sel::SkEntity(_) | Sel::SkPoint(_) | Sel::SkConstraint(_))))
 }
 
 /// While the PropertyManager covers the tree, SolidWorks shows the tree as a
@@ -5696,15 +5702,16 @@ fn heads_up_toolbar(ctx: &egui::Context, vp: ERect, cad: &mut Cad) {
 fn confirmation_corner(ctx: &egui::Context, vp: ERect, cad: &mut Cad) {
     let in_sketch = cad.sketch.is_some();
     let in_pm = cad.pm.is_some();
-    if cad.sim.edit.is_some() && !in_sketch && !in_pm {
+    if (cad.sim.edit.is_some() || cad.cam.edit.is_some()) && !in_sketch && !in_pm {
         egui::Area::new("confirm".into()).fixed_pos(pos2(vp.right() - 80.0, vp.top() + 6.0)).order(egui::Order::Background).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if icon_button(ui, Icon::Check, 30.0, None, false, true, "OK").clicked() {
-                    crate::sim::accept(cad);
+                    if cad.cam.edit.is_some() { crate::cam::accept(cad) } else { crate::sim::accept(cad) }
                 }
                 if icon_button(ui, Icon::Cross, 30.0, None, false, true, "Cancel").clicked() {
                     cad.sim.edit = None;
+                    cad.cam.edit = None;
                 }
             });
         });

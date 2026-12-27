@@ -174,21 +174,52 @@ pub fn hatch(tris: &[[DVec2; 3]], gap: f64, angle: f64) -> Vec<[DVec2; 2]> {
 
 /// A PDF of vectors only: letters become outlines, so no font is needed.
 pub fn pdf(pages: &[Page]) -> Vec<u8> {
+    pdf_with(&pages.iter().map(|p| (p.clone(), vec![])).collect::<Vec<_>>())
+}
+
+/// A picture on a page, beneath all that is drawn; mm from the lower left.
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub at: DVec2,
+    pub size: DVec2,
+    pub px: [usize; 2],
+    /// Red, green and blue of each, from the upper left.
+    pub rgb: Vec<u8>,
+}
+
+pub fn pdf_with(pages: &[(Page, Vec<Image>)]) -> Vec<u8> {
     const MM: f64 = 72.0 / 25.4;
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut at = vec![];
-    let mut object = |out: &mut Vec<u8>, body: &str| {
+    let mut object = |out: &mut Vec<u8>, body: &[u8]| {
         at.push(out.len());
         let n = at.len();
-        out.extend_from_slice(format!("{n} 0 obj\n{body}\nendobj\n").as_bytes());
+        out.extend_from_slice(format!("{n} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
     };
-    let kids: Vec<String> = (0..pages.len()).map(|i| format!("{} 0 R", 3 + 2 * i)).collect();
-    object(&mut out, "<< /Type /Catalog /Pages 2 0 R >>");
-    object(&mut out, &format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()));
-    for (i, p) in pages.iter().enumerate() {
-        object(&mut out, &format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << >> /Contents {} 0 R >>", p.size.x * MM, p.size.y * MM, 4 + 2 * i));
-        let s = stream(p, MM);
-        object(&mut out, &format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len()));
+    // Each page, what is on it, and its pictures.
+    let first: Vec<usize> = pages.iter().scan(3, |n, p| { let at = *n; *n += 2 + p.1.len(); Some(at) }).collect();
+    let kids: Vec<String> = first.iter().map(|n| format!("{n} 0 R")).collect();
+    object(&mut out, b"<< /Type /Catalog /Pages 2 0 R >>");
+    object(&mut out, &format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()).as_bytes());
+    for ((p, pictures), n) in pages.iter().zip(first) {
+        let named: String = (0..pictures.len()).map(|k| format!("/I{k} {} 0 R ", n + 2 + k)).collect();
+        let with = if pictures.is_empty() { String::new() } else { format!(" /XObject << {named}>> ") };
+        object(&mut out, &format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources <<{with} >> /Contents {} 0 R >>", p.size.x * MM, p.size.y * MM, n + 1).as_bytes());
+        let mut s = String::new();
+        for (k, i) in pictures.iter().enumerate() {
+            let _ = writeln!(s, "q {:.3} 0 0 {:.3} {:.3} {:.3} cm /I{k} Do Q", i.size.x * MM, i.size.y * MM, i.at.x * MM, i.at.y * MM);
+        }
+        s.push_str(&stream(p, MM));
+        object(&mut out, format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len()).as_bytes());
+        for i in pictures {
+            let z = miniz_oxide::deflate::compress_to_vec_zlib(&i.rgb, 6);
+            let mut b = format!("<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n", i.px[0], i.px[1], z.len()).into_bytes();
+            b.extend(z);
+            b.extend_from_slice(b"\nendstream");
+            object(&mut out, &b);
+        }
     }
     let start = out.len();
     let mut tail = format!("xref\n0 {}\n0000000000 65535 f \n", at.len() + 1);
