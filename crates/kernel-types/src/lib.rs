@@ -41,6 +41,8 @@ pub struct FaceInfo {
     pub cone: bool,
     /// Center, for spheres.
     pub ball: Option<DVec3>,
+    /// The color it has in the file it was imported from.
+    pub color: Option<[f32; 3]>,
     pub solid: usize,
 }
 

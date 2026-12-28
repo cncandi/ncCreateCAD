@@ -743,6 +743,7 @@ impl Sheet {
         let part = |d: usize, k: &[f64], a: f64, b: f64| (span(d, k, a) - d, span(d, k, b));
         let ((i0, i1), (j0, j1)) = (part(self.du, &self.ku, lo.x, hi.x), part(self.dv, &self.kv, lo.y, hi.y));
         let held = Bbox::of((i0..=i1).flat_map(|i| self.cps[i * self.nv + j0..=i * self.nv + j1].iter().copied()));
+        let held = held.meet(self.over_lines(lo, hi));
         // ... and no farther from the points over it than those are apart.
         let (us, vs, pts) = self.grid();
         let part = |k: &[f64], a: f64, b: f64| (k.partition_point(|x| *x <= a).saturating_sub(1), k.partition_point(|x| *x < b).min(k.len() - 1));
@@ -761,6 +762,26 @@ impl Sheet {
             }
         }
         held.meet(near.grow(cell))
+    }
+    /// The same of one that is straight one way: along its lines only as far
+    /// as the span goes.
+    fn over_lines(&self, lo: DVec2, hi: DVec2) -> Bbox {
+        const ALL: Bbox = Bbox { lo: DVec3::NEG_INFINITY, hi: DVec3::INFINITY };
+        let along_v = self.dv == 1;
+        if along_v == (self.du == 1) {
+            return ALL;
+        }
+        let (n, m, k) = if along_v { (self.nu, self.nv, &self.kv) } else { (self.nv, self.nu, &self.ku) };
+        let at = |i: usize, j: usize| if along_v { i * self.nv + j } else { j * self.nv + i };
+        if !self.w.is_empty() && (0..n).any(|i| (1..m).any(|j| self.w[at(i, j)] != self.w[at(i, 0)])) {
+            return ALL;
+        }
+        let ([a, b], [c, d]) = if along_v { ([lo.y, hi.y], [lo.x, hi.x]) } else { ([lo.x, hi.x], [lo.y, hi.y]) };
+        let (deg, kn) = if along_v { (self.du, &self.ku) } else { (self.dv, &self.kv) };
+        let rows = span(deg, kn, c) - deg..=span(deg, kn, d);
+        let between: Vec<usize> = (0..m).filter(|j| k[j + 1] > a && k[j + 1] < b).collect();
+        let on = |i: usize, t: f64| { let j = span(1, k, t); let x = (t - k[j]) / (k[j + 1] - k[j]); self.cps[at(i, j - 1)].lerp(self.cps[at(i, j)], x) };
+        Bbox::of(rows.flat_map(|i| [on(i, a), on(i, b)].into_iter().chain(between.iter().map(move |j| self.cps[at(i, *j)])).collect::<Vec<_>>())).grow(1e-9)
     }
     fn patches(&self) -> &Vec<Patch> {
         self.patches.get_or_init(|| {

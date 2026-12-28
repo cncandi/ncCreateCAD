@@ -67,7 +67,7 @@ pub fn menu_row(ui: &mut egui::Ui, cad: &mut Cad) {
 
 /// The handle, at the left edge of the view halfway down.
 pub fn handle(ctx: &egui::Context, vp: egui::Rect, cad: &mut Cad) {
-    let mut hit = ctx.input(|i| i.key_pressed(egui::Key::F9));
+    let mut hit = crate::shortcuts::hit_ui(ctx, crate::shortcuts::Do::SidePanel);
     let open = is_shown(cad);
     // Wider for fingers.
     let size = if crate::tablet::on() { vec2(20.0, 76.0) } else { vec2(11.0, 60.0) };

@@ -881,7 +881,7 @@ pub fn sketch_input(
                     s.ts.left_start = true;
                 }
                 let back = s.ts.left_start && away < 7.0;
-                if back || keys.just_pressed(KeyCode::KeyA) {
+                if back || crate::shortcuts::hit(&keys, crate::shortcuts::Do::LineArc) {
                     s.ts.arc_mode = !s.ts.arc_mode;
                     s.ts.left_start = false;
                     return;

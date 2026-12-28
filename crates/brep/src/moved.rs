@@ -1572,7 +1572,8 @@ pub fn grown(b: &Body, t: f64, stays: &dyn Fn(&F) -> bool) -> Res<Made> {
             m => around(b, t, stays).map_err(|_| m.err().unwrap_or(cross)),
         };
     }
-    let walls = crate::hollow::Walls::suited(b, -t, stays);
+    let on = crate::hollow::carried_on(b, -t);
+    let walls = crate::hollow::Walls::suited(&on, -t, stays);
     let room = |m: &Body| {
         let step = (t * -1e-3).max(1e-4);
         m.faces.iter().all(|f| f.inners(4).into_iter().all(|p| walls.hollow(p - f.normal(p) * step)))
@@ -1688,11 +1689,13 @@ fn around(b: &Body, t: f64, stays: &dyn Fn(&F) -> bool) -> Res<Made> {
     let of: HashMap<u64, u64> = free.from.iter().map(|p| (p[0], p[1])).collect();
     let mine: HashMap<u64, bool> = b.faces.iter().map(|f| (f.id, stays(f))).collect();
     let keep = |f: &F| of.get(&f.id).and_then(|o| mine.get(o)).copied().unwrap_or(true);
-    let rest = crate::hollow::Walls::suited(&free.body, t, &keep).cut()?;
+    let rest = crate::hollow::Walls::suited(&crate::hollow::carried_on(&free.body, t), t, &keep).cut()?;
     let mut m = combine(&all, &rest.body, Op::Cut)?;
-    // Out to the box itself: nothing there ends the moved face any more.
-    let to = m.body.bbox();
-    if (to.lo - x.lo).min_element().min((x.hi - to.hi).min_element()) < t * 0.1 {
+    // Out to the box itself: nothing there ends the moved face any more. (Told
+    // by what is left of its sides: the box round a curve may be far too wide.)
+    let side = |f: &F| (0..3).any(|k| { let c = f.bbox(); [x.lo[k], x.hi[k]].into_iter().any(|e| (c.lo[k] - e).abs().max((c.hi[k] - e).abs()) < 1e-6) });
+    let sides = |b: &Body| b.faces.iter().filter(|f| side(f)).map(|f| f.props().area().abs()).sum::<f64>();
+    if sides(&rest.body) < sides(&all) * (1.0 - 1e-9) {
         return Err("a face runs past everything that ended it".into());
     }
     let via: HashMap<u64, u64> = rest.from.iter().map(|p| (p[0], p[1])).collect();

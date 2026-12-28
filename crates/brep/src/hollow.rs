@@ -79,6 +79,42 @@ pub const SHUT: &str = "the walls beside the open face are so thick that they co
 /// that will do.
 const THIN: f64 = 0.02;
 
+/// The same body, the curves in it that were carried along a line carried
+/// farther both ways: so a flat or round face goes on past its edges, and a
+/// wall must not end round there just because it is a spline.
+pub fn carried_on(b: &Body, t: f64) -> Body {
+    let longer = |f: &F| -> Option<F> {
+        let Surf::Sheet(s) = &f.s else { return None };
+        let along_v = s.dv == 1 && s.nv == 2 && s.du > 1;
+        if !along_v && !(s.du == 1 && s.nu == 2 && s.dv > 1) {
+            return None;
+        }
+        let n = if along_v { s.nu } else { s.nv };
+        let at = |i: usize| if along_v { [2 * i, 2 * i + 1] } else { [i, n + i] };
+        let by = s.cps[at(0)[1]] - s.cps[at(0)[0]];
+        let long = by.length();
+        let same = |i: usize| { let [x, y] = at(i); (s.cps[y] - s.cps[x]).distance(by) < 1e-9 * (1.0 + long) && (s.w.is_empty() || (s.w[x] - s.w[y]).abs() < 1e-12) };
+        if long < 1e-6 || !(0..n).all(same) {
+            return None;
+        }
+        let k = t * 12.0 / long;
+        let (mut cps, mut knots) = (s.cps.clone(), if along_v { s.kv.clone() } else { s.ku.clone() });
+        for i in 0..n {
+            let [x, y] = at(i);
+            cps[x] -= by * k;
+            cps[y] += by * k;
+        }
+        let more = (knots[2] - knots[1]) * k;
+        for (i, x) in knots.iter_mut().enumerate() {
+            *x += if i < 2 { -more } else { more };
+        }
+        let mut n = if along_v { crate::nurbs::Sheet::new(s.du, 1, s.ku.clone(), knots, cps, s.w.clone()) } else { crate::nurbs::Sheet::new(1, s.dv, knots, s.kv.clone(), cps, s.w.clone()) };
+        (n.closed_u, n.closed_v) = (s.closed_u, s.closed_v);
+        Some(crate::topo::face_id(f.id, Surf::Sheet(n.into()), f.flip, f.loops.clone()))
+    };
+    Body::new(b.faces.iter().map(|f| longer(f).unwrap_or_else(|| f.clone())).collect())
+}
+
 /// A body with walls of one thickness within, but for its open faces.
 pub struct Walls<'a> {
     b: &'a Body,
@@ -203,6 +239,12 @@ impl<'a> Walls<'a> {
     }
     /// How far under a face, or its surface where that goes on past it.
     fn under(&self, f: &F, p: DVec3) -> f64 {
+        if let Surf::Sheet(x) = &f.s && self.to.is_none() && (x.du == 1) != (x.dv == 1) {
+            // (Past the end of a curve straight on, as its wall goes there: not
+            // as far as it is to that end, which would be a round one.)
+            let q = f.s.foot(p);
+            return f.normal(q).dot(q - p);
+        }
         if f.flip { f.s.sd(p) } else { -f.s.sd(p) }
     }
     /// Is a point of the body in the wall of one of its faces?
@@ -217,7 +259,8 @@ impl<'a> Walls<'a> {
             return false;
         }
         let q = f.s.foot(p);
-        let on = f.trim().has(f, q, TOL) != Side::Out;
+        let mut on = f.trim().has(f, q, TOL) != Side::Out;
+        let mut q = q;
         // (A spline ends with its face: of a point past that the end of it is
         // the nearest, though it is not under it. Where the body goes on
         // smoothly there, it lies under the next one.)
@@ -229,6 +272,10 @@ impl<'a> Walls<'a> {
                 let next = c.and_then(|c| self.uses[&(Arc::as_ptr(&c.e) as usize)].iter().map(|u| u.0).find(|g| *g != i));
                 if next.is_some_and(|g| self.b.faces[g].normal(q).distance(n) < 2e-3) {
                     return false;
+                }
+                if let Surf::Sheet(x) = &f.s && (x.du == 1) != (x.dv == 1) {
+                    q = p + n * d;
+                    on = false;
                 }
             }
         }
@@ -266,6 +313,14 @@ impl<'a> Walls<'a> {
                 let (next, last) = ((k + 1) % n, (k + n - 1) % n);
                 near(next) && !on_into(k, next, l[next].from().p) || near(last) && !on_into(last, k, l[k].from().p)
             } || n <= 2;
+            // Is it straight past one of them, and not past its end? Then the
+            // walls on both sides of that edge go on there until they meet,
+            // whatever turns off from them elsewhere.
+            let beyond = || (0..n).any(|j| near(j) && {
+                let e = &l[j].e;
+                let at = e.c.p(e.nearest(q));
+                e.closed() || e.v.iter().all(|v| v.p.distance(at) > 1e-5)
+            });
             // Of each such edge: is the foot past it, and is the point then
             // out of the wall?
             let of = |k: usize| -> Option<(bool, bool)> {
@@ -278,9 +333,37 @@ impl<'a> Walls<'a> {
                     return None;
                 }
                 let g = self.uses[&(Arc::as_ptr(&c.e) as usize)].iter().map(|u| u.0).find(|g| *g != i)?;
+                // (Nor has a spline past its own end, where its surface does not
+                // come: how far under it that is tells nothing.)
+                if self.to.is_none() && !near(k) && matches!(self.b.faces[g].s, Surf::Sheet(_)) {
+                    let g = &self.b.faces[g].s;
+                    let (foot, n) = (g.foot(q), g.normal_at(g.foot(q)));
+                    let off = (q - foot).dot(n);
+                    if (q - foot - n * off).length() > 1e-4 + 1e-3 * off.abs() {
+                        return None;
+                    }
+                }
+                // (Nor has the end of a curve where the point is under the middle
+                // of it: that may well have come round to behind that end.)
+                if self.to.is_none() && !near(k) && let Surf::Sheet(x) = &f.s && (x.du == 1) != (x.dv == 1) {
+                    let way = |p: DVec3| { let q = f.s.uv(p); let [(a, b), (c, d)] = x.range(); if x.dv == 1 { q.x / (b - a) } else { q.y / (d - c) } };
+                    let [v, w] = c.e.v.each_ref().map(|v| way(v.p));
+                    if (v - w).abs() < 1e-6 && (way(q) - v).abs() > 1e-6 {
+                        return None;
+                    }
+                }
                 let t = c.e.nearest(q);
                 let at = c.e.c.p(t);
                 let turn = self.b.faces[g].normal(at).dot(f.normal(at).cross(c.dir(t)));
+                // (Behind it where the edge is, too: a curved one may come round, as
+                // the far side of a blade that an arm ends at.)
+                let gone = |x: DVec3| self.under(&self.b.faces[g], x) < -TOL || (x - at).dot(self.b.faces[g].normal(at)) > TOL;
+                // (Past an edge that sticks out, and behind the face across it, the
+                // body has ended: what is there is beyond a gap, as under the
+                // plate that a letter stands on.)
+                if self.to.is_none() && !self.open[g] && near(k) && !on && turn < -1e-3 && [p, q].into_iter().all(gone) {
+                    return Some((true, true));
+                }
                 if at.distance(p) > self.t * 6.0 {
                     return None;
                 }
@@ -312,7 +395,7 @@ impl<'a> Walls<'a> {
                 // Going on past one edge, it ends where the wall of a face
                 // that turns off from it at the next begins, and not already
                 // at that face: there it is for that wall to say.
-                if self.to.is_none() && turn < -1e-3 && !on && !near(k) && e >= 0.0 && self.deep(g, p) < 0.0 && ends(g, e) {
+                if self.to.is_none() && turn < -1e-3 && !on && !near(k) && e >= 0.0 && self.deep(g, p) < 0.0 && !beyond() && ends(g, e) {
                     return Some((false, true));
                 }
                 if turn < 1e-3 {
@@ -716,7 +799,7 @@ impl<'a> Walls<'a> {
             paid = 0.0;
             // The rooms the pieces part space into: each is hollow or it is
             // not, as most of the points along its walls say.
-            let rooms = rooms(&pieces.iter().map(|p| p.0).collect::<Vec<_>>(), &srcs, self.t * 0.02);
+            let rooms = rooms(&pieces.iter().map(|p| p.0).collect::<Vec<_>>(), &srcs, self.t * 0.02, if self.to.is_none() { 3e-5 } else { TOL });
             let mut votes = vec![0.0; rooms.len()];
             let mut asked = votes.clone();
             let step = (self.t * 1e-3).max(1e-4);
@@ -842,6 +925,10 @@ impl<'a> Walls<'a> {
             if self.walls && !(0..self.open.len()).any(|j| !self.open[j] && self.boxes[j].touches(&f.bbox())) {
                 continue;
             }
+            if let Some(parts) = self.unfolded(i, past) {
+                whole.extend(parts.into_iter().map(|f| (f, i)));
+                continue;
+            }
             // (One that curls up within its wall leaves nothing. A wall may
             // end on both sides of its face: then that bounds it as well.)
             let its = match &self.to {
@@ -900,13 +987,135 @@ impl<'a> Walls<'a> {
             if !(hi - lo).is_finite() && !matches!(s, Surf::Sphere { .. } | Surf::Torus { .. } | Surf::Sheet(_)) {
                 return Err("a face has no end".into());
             }
-            let f = crate::sheets::past(&s, lo, hi, past);
+            let f = match (&s, &g[..]) {
+                (Surf::Sheet(x), &[i]) if self.to.is_none() => {
+                    let x = self.longer(x, i, past);
+                    let (lo, hi) = self.along_line(i, &x, past);
+                    crate::sheets::patch(&Surf::Sheet(x.into()), false, lo, hi)
+                }
+                _ => crate::sheets::past(&s, lo, hi, past),
+            };
             of.insert(f.id, g);
             out.push(f);
         }
         Ok((out, of))
     }
 
+    fn goes_far(&self, i: usize, s: &crate::nurbs::Sheet, along_v: bool, past: f64) -> bool {
+        let f = &self.b.faces[i];
+        let k = along_v as usize;
+        let e = s.eval(0.5 * (s.range()[0].0 + s.range()[0].1), 0.5 * (s.range()[1].0 + s.range()[1].1));
+        let by = past.min(self.t * 11.0) / e[1 + k].length().max(1e-9);
+        let (lo, hi) = s.range()[k];
+        f.trim().rounds.iter().flat_map(|r| &r.pts).all(|p| { let q = f.s.uv(p.p)[k]; q - by > lo && q + by < hi })
+    }
+    /// How far a patch goes along the lines of what is straight one way: the
+    /// surface itself goes on much farther (`carried_on`).
+    fn along_line(&self, i: usize, s: &crate::nurbs::Sheet, past: f64) -> (DVec2, DVec2) {
+        let [(a, b), (c, d)] = s.range();
+        let (mut lo, mut hi) = (DVec2::new(a, c), DVec2::new(b, d));
+        if (s.du == 1) != (s.dv == 1) {
+            let f = &self.b.faces[i];
+            let own = f.trim().rounds.iter().flat_map(|r| &r.pts).map(|p| f.s.uv(p.p));
+            let (x, y) = own.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(x, y), q| (x.min(q), y.max(q)));
+            let e = s.eval(0.5 * (a + b), 0.5 * (c + d));
+            let k = if s.dv == 1 { 1 } else { 0 };
+            let by = past / e[1 + k].length().max(1e-9);
+            lo[k] = lo[k].max(x[k] - by);
+            hi[k] = hi[k].min(y[k] + by);
+        }
+        (lo, hi)
+    }
+    /// The wall of a curve carried along a line, where that bends more tightly
+    /// than the wall is thick: its end folds over there and back again, in two
+    /// sharp ridges, and between them it lies within the wall. So only what is
+    /// before and after them. `None` where it does not fold.
+    fn unfolded(&self, i: usize, past: f64) -> Option<Vec<F>> {
+        let f = &self.b.faces[i];
+        let Surf::Sheet(own) = &f.s else { return None };
+        if self.to.is_some() || self.open[i] || (own.du == 1) == (own.dv == 1) {
+            return None;
+        }
+        let along_u = own.dv == 1;
+        let s = self.longer(own, i, past);
+        let [(a, b), (c, d)] = s.range();
+        let (lo, hi) = self.along_line(i, &s, past);
+        let (range, line, deg, knots) = if along_u { ((a, b), (lo.y, hi.y), s.du, &s.ku) } else { ((c, d), (lo.x, hi.x), s.dv, &s.kv) };
+        let (from, to) = (s.iso(!along_u, line.0), s.iso(!along_u, line.1));
+        let by = to.cps[0] - from.cps[0];
+        let same = from.cps.iter().zip(&to.cps).all(|(p, q)| (*q - *p).distance(by) < 1e-9 * (1.0 + by.length()));
+        if !same || by.length() < 1e-6 {
+            return None;
+        }
+        let deep = if f.flip { self.t } else { -self.t };
+        let mid = 0.5 * (line.0 + line.1);
+        let folds = |t: f64| if along_u { crate::surf::folded(&s, t, mid, deep) } else { crate::surf::folded(&s, mid, t, deep) };
+        // (A hair inside each span of it: how it bends may change at once from
+        // one to the next.)
+        let mut at: Vec<f64> = crate::nurbs::breaks(deg, knots).windows(2).flat_map(|w| (0..=24).map(move |k| w[0] + (w[1] - w[0]) * (k as f64 / 24.0).clamp(1e-9, 1.0 - 1e-9))).collect();
+        at.dedup();
+        let is: Vec<bool> = at.iter().map(|t| folds(*t)).collect();
+        if !is.contains(&true) {
+            return None;
+        }
+        let mut spans: Vec<(f64, f64)> = vec![];
+        let mut begin = (!is[0]).then_some(range.0);
+        for k in 1..at.len() {
+            if is[k] == is[k - 1] {
+                continue;
+            }
+            let (mut x, mut y) = (at[k - 1], at[k]);
+            for _ in 0..50 {
+                let m = 0.5 * (x + y);
+                if folds(m) == is[k - 1] { x = m } else { y = m }
+            }
+            if is[k] { spans.extend(begin.take().map(|b| (b, x))) } else { begin = Some(y) }
+        }
+        spans.extend(begin.map(|b| (b, range.1)));
+        let mut out = vec![];
+        for (a, b) in spans {
+            let part = from.part(a, b);
+            if part.knots == from.knots && (a, b) != range || part.cps.iter().all(|p| p.distance(part.cps[0]) < 1e-6) {
+                continue;
+            }
+            let part = Surf::Sheet(crate::nurbs::Sheet::extruded(&part, by).into());
+            let Surf::Sheet(x) = part.offset(if along_u { deep } else { -deep })? else { continue };
+            let [u, v] = x.range();
+            if x.eval(u.0, v.0)[0].distance(x.eval(u.1, v.0)[0]) < 1e-6 {
+                continue;
+            }
+            out.push(crate::sheets::patch(&Surf::Sheet(x), false, DVec2::new(u.0, v.0), DVec2::new(u.1, v.1)));
+        }
+        Some(out)
+    }
+    /// The wall of a spline made longer, but not where another goes on from it
+    /// smoothly that goes on past there itself: the two would all but lie on
+    /// each other as far as it went.
+    fn longer(&self, s: &crate::nurbs::Sheet, i: usize, past: f64) -> crate::nurbs::Sheet {
+        let f = &self.b.faces[i];
+        let Surf::Sheet(own) = &f.s else { return s.longer(past) };
+        let [(a, b), (c, d)] = own.range();
+        let on = |along_v: bool, end: bool| {
+            let at = |p: DVec3| { let q = f.s.uv(p); if along_v { ((q.y - if end { d } else { c }) / (d - c)).abs() } else { ((q.x - if end { b } else { a }) / (b - a)).abs() } };
+            f.cos().any(|e| {
+                let Some(g) = self.uses[&(Arc::as_ptr(&e.e) as usize)].iter().map(|u| u.0).find(|g| *g != i) else { return false };
+                let ps = [0.0, 0.5, 1.0].map(|k| e.e.c.p(e.e.a + (e.e.b - e.e.a) * k));
+                let goes_on = !self.open[g] && !matches!(self.b.faces[g].s, Surf::Sheet(_)) && self.short().0[g].is_none();
+                goes_on && ps.iter().all(|p| { let turn = f.normal(*p).distance(self.b.faces[g].normal(*p)); at(*p) < 1e-6 && turn < 2e-3 && turn * turn * self.t < 1e-6 })
+            })
+        };
+        let mut s = s.clone();
+        for along_v in [false, true] {
+            for end in [false, true] {
+                // (Along its lines it goes on far already.)
+                let far = (if along_v { own.dv == 1 && own.du > 1 } else { own.du == 1 && own.dv > 1 }) && self.goes_far(i, own, along_v, past);
+                if !far && !(if along_v { s.closed_v } else { s.closed_u }) && !on(along_v, end) {
+                    s = s.longer_at(along_v, end, past);
+                }
+            }
+        }
+        s
+    }
     /// Places along an edge, close enough to draw it anew through them.
     fn along(&self, e: &Edg) -> Vec<f64> {
         let n = (e.sample(crate::curve::Fine { chord: 1e-4, angle: 0.1, relative: true }).len() * 2).clamp(16, 400);
@@ -1115,6 +1324,7 @@ fn touching_line(s: &Surf, t: &Surf) -> Option<(DVec3, DVec3)> {
     }
 }
 
+
 /// What tells which walls were left out of a cut.
 #[derive(Default)]
 struct Missed {
@@ -1172,7 +1382,8 @@ fn crossed_but(faces: &[F], known: &Mutex<HashMap<[u64; 2], Vec<E>>>) -> Vec<E> 
 /// Which room lies under each face (at twice its place) and over it (one
 /// further), where the faces may meet any number at an edge.
 /// `of`: which surface each is of; the pieces of one do not overlap.
-fn rooms(faces: &[&F], of: &[u64], step: f64) -> Vec<usize> {
+/// `beside`: how near its own edge a piece that is not cut there still ends.
+fn rooms(faces: &[&F], of: &[u64], step: f64, beside: f64) -> Vec<usize> {
     let mut to: Vec<usize> = (0..faces.len() * 2).collect();
     fn root(to: &mut [usize], mut i: usize) -> usize {
         while to[i] != i {
@@ -1226,7 +1437,9 @@ fn rooms(faces: &[&F], of: &[u64], step: f64) -> Vec<usize> {
                     on
                 }
             };
-            if on && f.trim().has(f, p, TOL) == Side::In {
+            // (Nor where it ends itself beside that edge: two that all but touch
+            // each cut a third, a hair apart.)
+            if on && f.trim().has(f, f.s.foot(p), beside) == Side::In {
                 let n = f.normal(p);
                 let w = n.cross(d).normalize_or_zero() * h;
                 for (w, ahead) in [(w, 1), (-w, 0)] {

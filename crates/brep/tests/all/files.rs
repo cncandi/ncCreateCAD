@@ -48,6 +48,15 @@ fn step() {
     c.colormap_mut().insert(b, Color { r: 0.0, g: 0.5, b: 0.25 });
     let v = again("colors", &[&c]);
     assert_eq!(v[0].colormap().len(), 2);
+    // And as they are kept in documents: of the body and of its faces.
+    let own = c.id();
+    c.colormap_mut().insert(own, Color { r: 0.0, g: 0.0, b: 1.0 });
+    let mut kept = vec![];
+    Solid::write_brep([&cube, &c], &mut kept).unwrap();
+    let v = Solid::read_brep(&mut &kept[..]).unwrap();
+    assert_eq!((v[0].colormap().len(), v[1].colormap().len()), (0, 3));
+    let of = |s: &Solid, id: u64| s.colormap()[&id];
+    assert_eq!((of(&v[1], v[1].id()).b, of(&v[1], v[1].iter_face().next().unwrap().id()).r, of(&v[1], v[1].iter_face().nth(1).unwrap().id()).g), (1.0, 1.0, 0.5));
 }
 
 /// A ring with a tube wider than it goes round: what is outside, and what is

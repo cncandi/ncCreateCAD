@@ -411,6 +411,24 @@ fn met_before([f, g]: [&F; 2], both: &Bbox, touching: Vec<Vec<DVec3>>, starts: &
     m
 }
 
+/// Pairs of faces known not to go across each other within a tolerance: those
+/// of every body that was found not to run through itself. What is made of
+/// such a body has most of its faces still, and only the new ones are asked
+/// about. (By the faces themselves, for one that is changed may keep its id;
+/// held on to so far that no other comes to be at the same address.)
+#[derive(Default)]
+struct Apart {
+    pairs: HashSet<([usize; 2], u64)>,
+    faces: HashMap<usize, std::sync::Weak<Fac>>,
+}
+
+static APART: std::sync::Mutex<Option<Apart>> = std::sync::Mutex::new(None);
+
+fn known_apart(f: &F, g: &F, tol: f64) -> ([usize; 2], u64) {
+    let (x, y) = (Arc::as_ptr(f) as usize, Arc::as_ptr(g) as usize);
+    ([x.min(y), x.max(y)], tol.to_bits())
+}
+
 /// Break both bodies up where they meet.
 pub fn broken(a: &Body, b: &Body, tol: f64) -> Broken {
     broken_in(a, b, tol, None, &[])
@@ -525,7 +543,7 @@ fn broken_or_not(a: &Body, b: &Body, tol: f64, only: Option<&[usize]>, more: &[E
     // on the rim.
     let through = |side: usize, i: usize, j: usize| -> Vec<(f64, DVec3, Side)> {
         let (e, f) = (&es[side][i], &bodies[1 - side].faces[j]);
-        let h = isect::hits(&e.c, e.a, e.b, &f.s, tol);
+        let h = isect::hits_in(&e.c, e.a, e.b, &f.s, tol, Some(&boxes[1 - side][j]));
         if h.on {
             return vec![];
         }
@@ -740,7 +758,14 @@ fn broken_or_not(a: &Body, b: &Body, tol: f64, only: Option<&[usize]>, more: &[E
     // Faces through faces. Where they meet is looked for on all cores at once,
     // for it takes the most time; what is made of it goes in order.
     let mut twins: Vec<(usize, usize, bool)> = vec![];
-    let pairs: Vec<[usize; 2]> = (0..a.faces.len()).filter(|i| boxes[0][*i].touches(&whole[1])).flat_map(|i| (0..b.faces.len()).map(move |j| [i, j])).filter(|[i, j]| boxes[0][*i].touches(&boxes[1][*j]) && (!itself || i <= j)).collect();
+    let mut pairs: Vec<[usize; 2]> = (0..a.faces.len()).filter(|i| boxes[0][*i].touches(&whole[1])).flat_map(|i| (0..b.faces.len()).map(move |j| [i, j])).filter(|[i, j]| boxes[0][*i].touches(&boxes[1][*j]) && (!itself || i <= j)).collect();
+    let mut clean = vec![];
+    if ask && itself {
+        clean = pairs.iter().map(|[i, j]| known_apart(&a.faces[*i], &a.faces[*j], tol)).collect();
+        if let Some(k) = APART.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            pairs.retain(|[i, j]| !k.pairs.contains(&known_apart(&a.faces[*i], &a.faces[*j], tol)));
+        }
+    }
     let (rims, onto) = (&rims, &onto);
     // The points there are by now that are on each of the faces that are no
     // splines (those that come later are looked at one by one).
@@ -1001,6 +1026,15 @@ fn broken_or_not(a: &Body, b: &Body, tol: f64, only: Option<&[usize]>, more: &[E
         // cut, as where the body touches itself at a point of it (two round
         // faces of one size across a mitre), nor where faces only touch
         // along a curve, as shells of a body may.
+        if crossing.is_empty() && !clean.is_empty() && !crate::many::stopped() {
+            let mut k = APART.lock().unwrap_or_else(|e| e.into_inner());
+            let k = k.get_or_insert_default();
+            if k.pairs.len() > 200_000 {
+                *k = Apart::default();
+            }
+            k.pairs.extend(clean);
+            k.faces.extend(a.faces.iter().map(|f| (Arc::as_ptr(f) as usize, Arc::downgrade(f))));
+        }
         return Broken { parts: [vec![], vec![]], at: [vec![], vec![]], seams: HashSet::default(), inner: [vec![], vec![]], loose: crossing.len(), asked };
     }
     // The faces in pieces.

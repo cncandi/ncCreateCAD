@@ -77,7 +77,7 @@ pub fn shortcuts(ctx: &egui::Context, cad: &mut Cad) {
     if !cad.shortcuts {
         return;
     }
-    let mut open = true;
+    let (mut open, mut customize) = (true, false);
     egui::Window::new("Keyboard Shortcuts").default_pos(egui::pos2(300.0, 210.0)).open(&mut open).resizable(false).show(ctx, |ui| {
         egui::Grid::new("keys").striped(true).show(ui, |ui| {
             for (k, d) in [
@@ -86,26 +86,34 @@ pub fn shortcuts(ctx: &egui::Context, cad: &mut Cad) {
                 ("Shift + middle drag / wheel", "Zoom"),
                 ("Alt + middle drag", "Roll"),
                 ("Arrows / Shift+Arrows", "Rotate 15° / 90°"),
-                ("F", "Zoom to Fit"),
-                ("Space", "Orientation, with the View Selector"),
-                ("Ctrl+Space", "View Selector"),
-                ("Ctrl+1..7", "Front, Back, Left, Right, Top, Bottom, Iso"),
-                ("Ctrl+8", "Normal To (again: from the other side)"),
-                ("S", "Shortcut bar"),
-                ("A (while drawing a line)", "Switch between line and tangent arc"),
                 ("Enter", "Repeat last command"),
                 ("Esc", "Cancel / end chain"),
-                ("Ctrl+Z / Ctrl+Y", "Undo / Redo"),
-                ("Ctrl+B / Ctrl+Q", "Rebuild / Force rebuild"),
-                ("Z / Shift+Z", "Zoom out / in"),
             ] {
                 ui.label(egui::RichText::new(k).monospace());
                 ui.label(d);
                 ui.end_row();
             }
         });
+        ui.separator();
+        // The others can be changed; in two columns, as they are now.
+        let ours: Vec<_> = crate::shortcuts::ALL.iter().map(|a| (crate::shortcuts::shown(a.3), a.2)).filter(|a| !a.0.is_empty()).collect();
+        egui::Grid::new("our_keys").striped(true).show(ui, |ui| {
+            let half = ours.len().div_ceil(2);
+            for i in 0..half {
+                for (k, d) in [ours.get(i), ours.get(i + half)].into_iter().flatten() {
+                    ui.label(egui::RichText::new(k).monospace());
+                    ui.label(*d);
+                }
+                ui.end_row();
+            }
+        });
+        ui.separator();
+        customize = ui.button("Customize...").clicked();
     });
-    if !open {
+    if customize {
+        crate::shortcuts::open(cad);
+    }
+    if !open || customize {
         cad.shortcuts = false;
     }
 }

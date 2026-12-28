@@ -126,6 +126,20 @@ pub fn find(query: &str, most: usize) -> Vec<Entry> {
     hits.into_iter().filter(|(_, e)| seen.insert(e.label.clone())).take(most).map(|(_, e)| e.clone()).collect()
 }
 
+/// The command of this name in the open document.
+pub fn named(label: &str) -> Option<Entry> {
+    let mode = MODE.load(Ordering::Relaxed);
+    FOUND.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|e| e.mode == mode && e.label == label).max_by_key(|e| e.enabled).cloned()
+}
+
+/// Every button drawn so far, each name once.
+pub fn everything() -> Vec<Entry> {
+    let mut seen = std::collections::HashSet::new();
+    let mut all: Vec<Entry> = FOUND.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|e| seen.insert(e.label.clone())).cloned().collect();
+    all.sort_by_key(|e| (e.mode, e.tab.unwrap_or(u8::MAX)));
+    all
+}
+
 /// Run it: its button is clicked when it is drawn next.
 pub fn choose(e: &Entry) {
     *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((e.key, 3));

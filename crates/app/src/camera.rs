@@ -424,15 +424,14 @@ pub fn navigate(
         let in_front = (cam.target - middle).dot(cam.forward()).max(0.0);
         (cad.model_extent() * 5.0 + in_front).max(vp.y * cam.scale / (2.0 * 22.5f32.to_radians().tan()))
     });
-    let was_perspective = matches!(*proj, Projection::Perspective(_));
-    if was_perspective != cam.eye.is_some() {
-        // Keep the edges just in front of their faces in both projections.
-        let bias = if cam.eye.is_some() { -0.0003 } else { -0.00001 };
-        gizmos.config_mut::<DefaultGizmoConfigGroup>().0.depth_bias = bias;
+    // Keep the edges just in front of their faces.
+    let edges = -edge_bias(cam.scale, cam.eye, gizmos.config::<DefaultGizmoConfigGroup>().0.line.width);
+    if gizmos.config::<DefaultGizmoConfigGroup>().0.depth_bias != edges {
+        gizmos.config_mut::<DefaultGizmoConfigGroup>().0.depth_bias = edges;
     }
     // The grid on a face being sketched on, likewise; as a floor it is behind
     // the shadow that lies on it.
-    let bias = if cam.eye.is_some() { 0.0003 } else { 0.00001 } * if cad.sketch.is_some() { -1.0 } else { 1.0 };
+    let bias = if cad.sketch.is_some() { edges } else if cam.eye.is_some() { 0.0003 } else { 0.00001 };
     if gizmos.config::<crate::view_aids::FloorGrid>().0.depth_bias != bias {
         gizmos.config_mut::<crate::view_aids::FloorGrid>().0.depth_bias = bias;
         // (Its axes over its other lines, which hide them even where they have
@@ -489,6 +488,28 @@ pub fn draw_pivot(cad: Res<Cad>, vi: Res<crate::view::ViewInfo>, q: Query<&CadCa
     }
 }
 
+/// How far before its face the light on a picked one is, in millimetres.
+fn lift() -> f32 {
+    crate::scene::LIFT * BACKOFF * 2.0 / (1u32 << 24) as f32
+}
+
+/// How far toward the eye the edges are drawn, as gizmos count it: about as
+/// far as they are wide, so that a sloping face does not eat into them. Were it
+/// one length at every zoom, the edges that go away behind a face would show
+/// through it for a stretch at each corner when seen from near by. `scale`:
+/// millimetres to a pixel; `eye`: how far off the eye is, in perspective.
+fn edge_bias(scale: f32, eye: Option<f32>, width: f32) -> f32 {
+    // (No more than this, in millimetres: thin sheets have edges behind them.)
+    // (Before the light on picked faces, too.)
+    let far = (lift() + scale * (1.5 + 0.5 * width)).min(0.35);
+    match eye {
+        // (The near plane is at a fiftieth of that.)
+        Some(d) => (far / (d * 50f32.ln())).max(1e-6),
+        // (Half way through all the depth there is.)
+        None => far / (BACKOFF * 2.0 * 0.5 * 2f32.ln()),
+    }
+}
+
 fn ortho(scale: f32) -> Projection {
     Projection::Orthographic(OrthographicProjection { near: 0.0, far: BACKOFF * 2.0, scaling_mode: ScalingMode::WindowSize, scale, ..OrthographicProjection::default_3d() })
 }
@@ -518,6 +539,21 @@ mod tests {
         CadCamera { target: Vec3::ZERO, rot, scale: 0.25, eye: None, anim: None, previous: vec![], pivot: None, mid: None, good: (Vec3::ZERO, rot, 0.25) }
     }
 
+    #[test]
+    fn edges_stand_a_few_pixels_before_their_faces() {
+        // As the gizmos' shader does it: depth^(1 - bias), 1 at the near plane.
+        for scale in [0.01f32, 0.05, 0.1, 5.0] {
+            let want = (lift() as f64 + scale as f64 * 2.2).min(0.35);
+            let all = BACKOFF as f64 * 2.0;
+            let b = edge_bias(scale, None, 1.4) as f64;
+            let moved = (0.5f64.powf(1.0 - b) - 0.5) * all;
+            assert!((moved - want).abs() < want * 0.01, "{scale}: {moved}");
+            let d = 500.0f64;
+            let b = edge_bias(scale, Some(d as f32), 1.4) as f64;
+            let moved = d - d * 0.02 / 0.02f64.powf(1.0 - b);
+            assert!((moved - want).abs() < want * 0.01, "{scale}: {moved}");
+        }
+    }
     #[test]
     fn fitting_without_room_is_still_a_view() {
         let rot = StdView::Isometric.rotation();

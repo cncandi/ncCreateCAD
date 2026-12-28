@@ -1,18 +1,22 @@
 [workspace]
 resolver = "3"
 members = ["crates/document", "crates/kernel", "crates/kernel-types", "crates/brep", "crates/kernel-brep", "crates/engine", "crates/photo", "crates/app", "crates/meshfit", "crates/fea", "crates/cam", "crates/thumbnails", "plugins/gear-generator"]
-exclude = ["vendor/cadrum", "web"]
+exclude = ["vendor/cadrum", "vendor/epaint", "web"]
 # `cargo run` and `cargo build` at the top: Mendy CAD (with the Gear Generator).
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.19.5"
+version = "0.19.6"
 edition = "2024"
 
 [workspace.dependencies]
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# The text layout of the interface, which can show another language.
+[patch.crates-io]
+epaint = { path = "vendor/epaint" }
 
 # Fast-ish dev builds: optimize dependencies, keep our code quick to compile.
 [profile.dev]

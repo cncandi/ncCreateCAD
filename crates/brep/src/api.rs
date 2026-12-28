@@ -429,6 +429,10 @@ impl Solid {
                 self.colors.insert(f.id, c);
             }
         }
+        // What is cut into it later has it too.
+        if let Some(c) = all {
+            self.colors.insert(self.id, c);
+        }
     }
     /// Made from this one, its faces from those `from` says.
     pub(crate) fn made(&self, body: Body, from: Vec<[u64; 2]>) -> Solid {

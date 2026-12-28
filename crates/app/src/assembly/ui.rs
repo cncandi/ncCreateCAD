@@ -201,6 +201,10 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut 
                         cad.mcp_open = true;
                     }
                     crate::profiles::menu(ui, cad);
+                    crate::lang::menu(ui);
+                    if item(ui, "Customize...") {
+                        crate::shortcuts::open(cad);
+                    }
                     if item(ui, "Options...") {
                         crate::prefs_ui::open(cad, crate::prefs_ui::Page::General);
                     }
@@ -440,7 +444,7 @@ enum Row {
 fn tree(ui: &mut egui::Ui, cad: &mut Cad) {
     let Some(mut asm) = cad.asm.take() else { return };
     // F2: a virtual component names its part, others get a name of their own.
-    if asm.renaming.is_none() && ui.input(|i| i.key_pressed(egui::Key::F2)) && let [Sel::Comp(c)] = cad.selection[..] {
+    if asm.renaming.is_none() && crate::shortcuts::hit_ui(ui.ctx(), crate::shortcuts::Do::Rename) && let [Sel::Comp(c)] = cad.selection[..] {
         asm.renaming = super::base_name(&asm, c).map(|n| (c, n));
     }
     let renaming = asm.renaming.clone();

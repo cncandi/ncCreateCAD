@@ -47,8 +47,26 @@ fn to_pos(v: Vec2) -> Pos2 {
     pos2(v.x, v.y)
 }
 
+/// The fonts; again when the language changes.
+fn set_fonts(ctx: &egui::Context) {
+    // A regular-weight UI font; egui's own is a light one.
+    let candidates = ["C:\\Windows\\Fonts\\segoeui.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"];
+    let bundled = || crate::platform::WEB.then(|| mendy_document::text::DEFAULT_DATA.to_vec());
+    let mut fonts = egui::FontDefinitions::default();
+    // Sheets are shown in the font they are printed in.
+    fonts.font_data.insert("sheet".into(), std::sync::Arc::new(egui::FontData::from_static(mendy_document::text::DEFAULT_DATA)));
+    fonts.families.insert(egui::FontFamily::Name("sheet".into()), vec!["sheet".into()]);
+    if let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()).or_else(bundled) {
+        fonts.font_data.insert("ui".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "ui".into());
+    }
+    crate::lang::fonts(&mut fonts);
+    ctx.set_fonts(fonts);
+}
+
 pub fn setup_style(mut contexts: EguiContexts) -> Result {
     let ctx = contexts.ctx_mut()?;
+    set_fonts(ctx);
     let mut v = egui::Visuals::light();
     v.panel_fill = PANEL_BG;
     v.window_fill = Color32::from_rgb(248, 248, 249);
@@ -63,18 +81,6 @@ pub fn setup_style(mut contexts: EguiContexts) -> Result {
     v.widgets.noninteractive.fg_stroke = ink;
     v.widgets.inactive.fg_stroke = ink;
     ctx.set_visuals(v);
-    // A regular-weight UI font; egui's own is a light one.
-    let candidates = ["C:\\Windows\\Fonts\\segoeui.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"];
-    let bundled = || crate::platform::WEB.then(|| mendy_document::text::DEFAULT_DATA.to_vec());
-    let mut fonts = egui::FontDefinitions::default();
-    // Sheets are shown in the font they are printed in.
-    fonts.font_data.insert("sheet".into(), std::sync::Arc::new(egui::FontData::from_static(mendy_document::text::DEFAULT_DATA)));
-    fonts.families.insert(egui::FontFamily::Name("sheet".into()), vec!["sheet".into()]);
-    if let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()).or_else(bundled) {
-        fonts.font_data.insert("ui".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-        fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "ui".into());
-    }
-    ctx.set_fonts(fonts);
     let mut style = (*ctx.global_style()).clone();
     style.spacing.item_spacing = vec2(6.0, 4.0);
     style.spacing.button_padding = vec2(6.0, 3.0);
@@ -100,6 +106,9 @@ pub fn ui_system(
     splash: Res<crate::splash::Splash>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
+    if crate::lang::follow() {
+        set_fonts(&ctx);
+    }
     let mut root = egui::Ui::new(ctx.clone(), "root".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
 
     let mut quit = false;
@@ -125,6 +134,7 @@ pub fn ui_system(
         exit.write(AppExit::Success);
     }
     crate::platform::recover_window(&ctx, &mut cad);
+    crate::shortcuts::toolbar(&ctx);
     let touch_bar = !cad.home;
     crate::tablet::frame(&ctx, &mut cad, layout.viewport, touch.lens, touch_bar);
     if cad.home {
@@ -308,7 +318,7 @@ pub fn ui_system(
     if layout.pointer_over_ui && !tree_hover && matches!(cad.hover, Some(Sel::Feature(_))) {
         cad.hover = None;
     }
-    layout.keyboard_free = !ctx.egui_wants_keyboard_input() && cad.prompt.is_none() && !cad.donate;
+    layout.keyboard_free = !ctx.egui_wants_keyboard_input() && cad.prompt.is_none() && cad.keys.is_none() && !cad.donate;
     if buttons.just_pressed(MouseButton::Middle) {
         layout.mid_drag_started_in_vp = !layout.pointer_over_ui;
     }
@@ -644,6 +654,11 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
                         ui.close();
                     }
                     crate::profiles::menu(ui, cad);
+                    crate::lang::menu(ui);
+                    if crate::icons::menu_item(ui, "Customize...").clicked() {
+                        crate::shortcuts::open(cad);
+                        ui.close();
+                    }
                     if crate::icons::menu_item(ui, "Options...").clicked() {
                         crate::prefs_ui::open(cad, crate::prefs_ui::Page::General);
                         ui.close();
@@ -1952,7 +1967,7 @@ fn feature_tree(ui: &mut egui::Ui, cad: &mut Cad) {
         }
     }
     ui.allocate_space(vec2(1.0, 40.0));
-    if ui.input(|i| i.key_pressed(egui::Key::F2)) {
+    if crate::shortcuts::hit_ui(ui.ctx(), crate::shortcuts::Do::Rename) {
         match cad.selection.first().copied() {
             Some(Sel::Feature(id)) => action = Some((id, "rename")),
             Some(Sel::Body(b)) if cad.out.labels.is_empty() => {
@@ -5906,6 +5921,7 @@ fn popups(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
     crate::print::window(ctx, cad);
     crate::about::window(ctx, cad);
     crate::about::shortcuts(ctx, cad);
+    crate::shortcuts::window(ctx, cad);
 }
 
 /// On-screen numeric input (Options ▸ Sketch): beside the cursor while an

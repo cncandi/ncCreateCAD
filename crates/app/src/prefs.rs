@@ -20,6 +20,8 @@ pub enum Back {
 #[serde(default)]
 pub struct Prefs {
     // ---- general ----
+    /// Of the interface: `lang::ALL`; 0 English.
+    pub language: u8,
     /// Color theme: 0 Light, 1 Dark, 2 a plugin's (`theme::chosen`).
     pub theme: u8,
     /// Tablet mode (fingers on a touch screen): 0 Auto (when the browser
@@ -109,6 +111,7 @@ pub struct Prefs {
 }
 
 pub const DEFAULT: Prefs = Prefs {
+    language: 0,
     theme: 0,
     tablet: 0,
     style: 0,
@@ -220,6 +223,11 @@ fn load() -> Prefs {
     if let Some(t) = std::env::var("MENDY_THEME").ok().and_then(|t| t.parse().ok()) {
         p.theme = t;
     }
+    // And MENDY_LANG=de-DE in German.
+    #[cfg(debug_assertions)]
+    if let Some(l) = std::env::var("MENDY_LANG").ok().and_then(|l| crate::lang::ALL.iter().position(|a| a.1 == l)) {
+        p.language = l as u8;
+    }
     p
 }
 
@@ -263,6 +271,7 @@ impl Prefs {
             f => f.clamp(15, 240),
         };
         self.theme = self.theme.min(2);
+        self.language = if (self.language as usize) < crate::lang::ALL.len() { self.language } else { 0 };
         c(&mut self.zoom_speed, 0.2, 4.0, 1.0);
         c(&mut self.rotate_speed, 0.2, 4.0, 1.0);
         c(&mut self.transition, 0.0, 2.0, 0.35);

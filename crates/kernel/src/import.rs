@@ -124,14 +124,15 @@ fn pack(solids: Vec<Solid>) -> Result<Imported, String> {
     if faces > MOST {
         return Err(format!("This model has {faces} faces; up to {MOST} can be opened. Reduce it in the program it is from."));
     }
-    // The color most of it has.
-    let mut votes: HashMap<[u32; 3], usize> = HashMap::new();
+    // The color most of it has: the part's. (Each face keeps its own.) With
+    // some that have none, the part stays as new parts are.
+    let mut votes: HashMap<Option<[u32; 3]>, usize> = HashMap::new();
     for s in &solids {
-        for c in s.colormap().values() {
-            *votes.entry([c.r, c.g, c.b].map(f32::to_bits)).or_default() += 1;
+        for f in s.iter_face() {
+            *votes.entry(crate::color_of(s, f).map(|c| c.map(f32::to_bits))).or_default() += 1;
         }
     }
-    let color = votes.into_iter().max_by_key(|v| v.1).map(|v| v.0.map(f32::from_bits)).filter(|c| c.iter().all(|x| (0.0..=1.0).contains(x)));
+    let color = if votes.contains_key(&None) { None } else { votes.into_iter().max_by_key(|v| (v.1, v.0)).and_then(|v| v.0).map(|c| c.map(f32::from_bits)) };
     let mut brep = vec![];
     Solid::write_brep(&solids, &mut brep).map_err(|e| format!("{e:?}"))?;
     let surfaces = solids.iter().filter(|s| !s.is_closed()).count();

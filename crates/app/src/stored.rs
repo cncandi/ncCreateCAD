@@ -115,7 +115,10 @@ pub fn receive(cad: &mut Cad) {
                 if l.iter().any(|f| f.name == crate::cam::shelf::KEPT) {
                     crate::cam::shelf::load_from_browser();
                 }
-                l.retain(|f| f.name != crate::cam::shelf::KEPT);
+                if l.iter().any(|f| f.name == crate::lang::KEPT) {
+                    crate::lang::load_from_browser();
+                }
+                l.retain(|f| f.name != crate::cam::shelf::KEPT && f.name != crate::lang::KEPT);
                 crate::font_pick::load_from_browser(&fonts);
                 *LIST.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
             }

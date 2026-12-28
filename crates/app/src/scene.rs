@@ -45,6 +45,10 @@ pub struct BehindDashed;
 pub struct BodyMesh;
 #[derive(Component)]
 pub struct PreviewMesh;
+/// How far the light on picked faces is before them, in the smallest steps of
+/// depth (6 µm each, half way through [`crate::camera::BACKOFF`]). The edges are
+/// before it (see `edge_bias`), or it would hide half of each.
+pub const LIFT: f32 = 8.0;
 #[derive(Component)]
 pub struct HighlightMesh;
 #[derive(Component)]
@@ -86,21 +90,21 @@ pub fn setup_scene(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut
     ));
     commands.spawn((
         Mesh3d(meshes.add(empty())),
-        MeshMaterial3d(mats.add(StandardMaterial { base_color: PREVIEW, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: 10.0, ..default() })),
+        MeshMaterial3d(mats.add(StandardMaterial { base_color: PREVIEW, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: 6.0, ..default() })),
         Transform::IDENTITY,
         Visibility::Hidden,
         PreviewMesh,
     ));
     commands.spawn((
         Mesh3d(meshes.add(empty())),
-        MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: 50.0, ..default() })),
+        MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: LIFT, ..default() })),
         Transform::IDENTITY,
         HighlightMesh,
     ));
     commands.spawn((
         Mesh3d(meshes.add(empty())),
         // Over a face it lies on: a sketch's fill must show on its face.
-        MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: 20.0, ..default() })),
+        MeshMaterial3d(mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, depth_bias: 7.0, ..default() })),
         Transform::IDENTITY,
         PlanesMesh,
     ));

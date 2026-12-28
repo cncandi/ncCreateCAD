@@ -342,6 +342,13 @@ fn menu_bar(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, bar: &mut TitleBar,
                         ui.close();
                     }
                 }));
+                ui.menu_button("Tools", |ui| {
+                    crate::lang::menu(ui);
+                    if crate::icons::menu_item(ui, "Customize...").clicked() {
+                        crate::shortcuts::open(cad);
+                        ui.close();
+                    }
+                });
                 ui.menu_button("Help", |ui| {
                     if crate::icons::menu_item(ui, "Keyboard Shortcuts...").clicked() {
                         cad.shortcuts = true;
@@ -944,14 +951,18 @@ fn keyboard(ctx: &egui::Context, dwg: &mut Dwg, act: &mut Act) {
     if ctx.egui_wants_keyboard_input() {
         return;
     }
+    use crate::shortcuts::{Do, hit_ui};
     use egui::Key as K;
+    for (d, a) in [(Do::Undo, Act::Undo), (Do::Redo, Act::Redo), (Do::Save, Act::Save), (Do::SaveAs, Act::SaveAs), (Do::Open, Act::Open), (Do::New, Act::New), (Do::Close, Act::Close), (Do::Print, Act::Print)] {
+        if hit_ui(ctx, d) {
+            *act = a;
+        }
+    }
+    if hit_ui(ctx, Do::ZoomFit) {
+        dwg.fit = true;
+    }
     ctx.input(|i| {
         if i.modifiers.command {
-            for (k, a) in [(K::Z, Act::Undo), (K::Y, Act::Redo), (K::S, if i.modifiers.shift { Act::SaveAs } else { Act::Save }), (K::O, Act::Open), (K::N, Act::New), (K::W, Act::Close), (K::P, Act::Print)] {
-                if i.key_pressed(k) {
-                    *act = a;
-                }
-            }
             return;
         }
         if i.key_pressed(K::Escape) {
@@ -960,9 +971,6 @@ fn keyboard(ctx: &egui::Context, dwg: &mut Dwg, act: &mut Act) {
         }
         if i.key_pressed(K::Delete) {
             delete(dwg);
-        }
-        if i.key_pressed(K::F) {
-            dwg.fit = true;
         }
     });
 }

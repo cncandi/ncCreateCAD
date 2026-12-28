@@ -258,6 +258,9 @@ pub fn finish(cad: &mut Cad, d: &Draft) {
         cad.set_status(format!("The options could not be saved: {e}"));
     }
     let (p, b) = (&d.p, &d.before);
+    if p.language != b.language {
+        crate::lang::keep();
+    }
     // For what is open, too; but only what was changed here.
     if p.style != b.style {
         cad.display = p.display();
@@ -286,6 +289,7 @@ fn reset(d: &mut Draft) {
     match d.page {
         Page::General => {
             p.recent = n.recent;
+            p.language = n.language;
             p.tablet = n.tablet;
             p.kernel = n.kernel;
             if p.theme != n.theme {
@@ -442,6 +446,16 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
     let p = &mut d.p;
     match d.page {
         Page::General => {
+            head(ui, "Language");
+            ui.horizontal(|ui| {
+                ui.label("Language");
+                egui::ComboBox::from_id_salt("language").width(180.0).height(320.0).selected_text(crate::lang::ALL[p.language as usize].0).show_ui(ui, |ui| {
+                    for (i, (name, code)) in crate::lang::ALL.iter().enumerate() {
+                        ui.selectable_value(&mut p.language, i as u8, *name).on_hover_text(*code);
+                    }
+                });
+            });
+            note(ui, "Menus, toolbars, the tree and the options. Longer explanations are still in English, and so are the names of features, which equations refer to.");
             head(ui, "Color theme");
             let was = (p.theme, d.custom.clone());
             // Light and Dark, then the themes of plugins, by plugin.

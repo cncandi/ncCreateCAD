@@ -1,7 +1,9 @@
 //! Bodies to bytes and back, exactly: `MBREP1`, then for each body its
-//! vertices, edges and faces. Numbers are little-endian.
+//! vertices, edges and faces. After them, if there are colors: `CDCL`, how
+//! many, and for each its place (first the bodies, then their faces) and
+//! red, green and blue. Numbers are little-endian.
 
-use crate::api::{Error, Solid};
+use crate::api::{Color, Error, Solid};
 use crate::curve::Curve;
 use crate::math::Frame;
 use crate::nurbs::{Sheet, Spline};
@@ -217,14 +219,32 @@ pub fn write(bodies: &[&Body]) -> Vec<u8> {
 }
 
 pub fn read(b: &[u8]) -> Option<Vec<Body>> {
+    read_some(b).map(|x| x.0)
+}
+
+/// The bodies, and what stands after them.
+fn read_some(b: &[u8]) -> Option<(Vec<Body>, &[u8])> {
     let mut i = In(b.strip_prefix(MAGIC)?);
-    (0..i.count(4)?).map(|_| i.body()).collect()
+    let bodies = (0..i.count(4)?).map(|_| i.body()).collect::<Option<_>>()?;
+    Some((bodies, i.0))
 }
 
 impl Solid {
     pub fn write_brep<'a, W: Write>(solids: impl IntoIterator<Item = &'a Solid>, w: &mut W) -> Result<(), Error> {
-        let b: Vec<&Body> = solids.into_iter().map(|s| s.body()).collect();
-        w.write_all(&write(&b)).map_err(Error::Io)
+        let all: Vec<&Solid> = solids.into_iter().collect();
+        let mut out = write(&all.iter().map(|s| s.body()).collect::<Vec<_>>());
+        let ids = all.iter().map(|s| s.id()).chain(all.iter().flat_map(|s| s.body().faces.iter().map(|f| f.id)));
+        let whose = (0..all.len()).chain(all.iter().enumerate().flat_map(|(i, s)| std::iter::repeat_n(i, s.body().faces.len())));
+        let colors: Vec<(usize, Color)> = ids.zip(whose).enumerate().filter_map(|(at, (id, i))| all[i].colormap().get(&id).map(|c| (at, *c))).collect();
+        if !colors.is_empty() {
+            out.extend(b"CDCL");
+            out.extend((colors.len() as u32).to_le_bytes());
+            for (at, c) in colors {
+                out.extend((at as u32).to_le_bytes());
+                [c.r, c.g, c.b].into_iter().for_each(|x| out.extend(x.to_le_bytes()));
+            }
+        }
+        w.write_all(&out).map_err(Error::Io)
     }
     /// Those written by [`Solid::write_brep`], and those of files that
     /// OpenCASCADE made.
@@ -234,7 +254,20 @@ impl Solid {
         if crate::step::older::is(&b) {
             return crate::step::older::read(&b).map_err(Error::Validation);
         }
-        let b = read(&b).ok_or_else(|| Error::Validation("these are not bodies of this kernel".into()))?;
-        Ok(b.into_iter().map(Solid::new).collect())
+        let (bodies, rest) = read_some(&b).ok_or_else(|| Error::Validation("these are not bodies of this kernel".into()))?;
+        let mut all: Vec<Solid> = bodies.into_iter().map(Solid::new).collect();
+        let word = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        if let Some(r) = rest.strip_prefix(b"CDCL").filter(|r| r.len() >= 4) {
+            let faces: Vec<(usize, u64)> = all.iter().enumerate().flat_map(|(i, s)| s.body().faces.iter().map(move |f| (i, f.id))).collect();
+            for c in r[4..].chunks_exact(16).take(word(r) as usize) {
+                let at = word(c) as usize;
+                let place = if at < all.len() { Some((at, all[at].id())) } else { faces.get(at - all.len()).copied() };
+                let [r, g, b] = [4, 8, 12].map(|i| f32::from_bits(word(&c[i..])));
+                if let Some((i, id)) = place {
+                    all[i].colormap_mut().insert(id, Color { r, g, b });
+                }
+            }
+        }
+        Ok(all)
     }
 }

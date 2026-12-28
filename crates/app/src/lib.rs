@@ -44,6 +44,7 @@ pub mod import_ui;
 pub mod looks;
 pub mod looks_ui;
 pub mod photo;
+pub mod lang;
 pub mod prefs;
 mod prompt;
 pub mod print;
@@ -59,6 +60,7 @@ mod plugins;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_store;
 mod select;
+mod shortcuts;
 mod screen_keys;
 mod side;
 mod tabs;

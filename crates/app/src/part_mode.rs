@@ -258,11 +258,33 @@ fn drag_handle(cad: &mut Cad, vi: &ViewInfo, cur: Vec2, buttons: &ButtonInput<Mo
 }
 
 
+#[rustfmt::skip]
+const LETTERS: [KeyCode; 26] = [
+    KeyCode::KeyA, KeyCode::KeyB, KeyCode::KeyC, KeyCode::KeyD, KeyCode::KeyE, KeyCode::KeyF, KeyCode::KeyG, KeyCode::KeyH, KeyCode::KeyI,
+    KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyL, KeyCode::KeyM, KeyCode::KeyN, KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyQ, KeyCode::KeyR,
+    KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyU, KeyCode::KeyV, KeyCode::KeyW, KeyCode::KeyX, KeyCode::KeyY, KeyCode::KeyZ,
+];
+
 /// With Num Lock off, the keys of the number pad are Delete, the arrows and
 /// so on, and its Enter is always Enter: they work as those keys do.
 pub fn keypad(mut events: MessageReader<bevy::input::keyboard::KeyboardInput>, mut keys: ResMut<ButtonInput<KeyCode>>) {
     use bevy::input::keyboard::Key;
     for e in events.read() {
+        // Letters are those printed on the keys, on every keyboard: a German
+        // Ctrl+Z is not where an American one is.
+        if let Key::Character(c) = &e.logical_key
+            && let [c @ (b'a'..=b'z' | b'A'..=b'Z')] = c.as_bytes()
+            && LETTERS[(c.to_ascii_lowercase() - b'a') as usize] != e.key_code
+        {
+            let meant = LETTERS[(c.to_ascii_lowercase() - b'a') as usize];
+            if e.state.is_pressed() {
+                keys.reset(e.key_code);
+                keys.press(meant);
+            } else {
+                keys.release(meant);
+            }
+            continue;
+        }
         let meant = match (e.key_code, &e.logical_key) {
             (KeyCode::NumpadDecimal, Key::Delete) => KeyCode::Delete,
             (KeyCode::NumpadEnter, _) => KeyCode::Enter,
@@ -289,7 +311,7 @@ pub fn keypad(mut events: MessageReader<bevy::input::keyboard::KeyboardInput>, m
     }
 }
 
-/// SolidWorks default shortcuts.
+/// What the keys do (`shortcuts` tells which keys).
 #[allow(clippy::too_many_arguments)]
 pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: Res<UiLayout>, vi: Res<ViewInfo>, mut kernel: NonSendMut<KernelRes>) {
     // A font file was added: text in that font is built anew.
@@ -304,12 +326,12 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
     if !layout.keyboard_free || cad.in_drawing || cad.lent {
         return;
     }
-    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    use crate::shortcuts::Do;
+    let hit = |d: Do| crate::shortcuts::hit(&keys, d);
     if cad.home {
-        if ctrl && keys.just_pressed(KeyCode::KeyO) {
+        if hit(Do::Open) {
             commands::open_doc(&mut cad);
-        } else if ctrl && keys.just_pressed(KeyCode::KeyN) {
+        } else if hit(Do::New) {
             commands::new_doc(&mut cad);
         }
         return;
@@ -318,107 +340,119 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
     if modify_open {
         return;
     }
-    if ctrl {
-        // The open 3D sketch undoes its own steps (see `sketch3d`).
-        let own = crate::sketch3d::active(&cad);
-        if keys.just_pressed(KeyCode::KeyZ) && !own {
-            cad.undo();
+    // The open 3D sketch undoes its own steps (see `sketch3d`).
+    let own = crate::sketch3d::active(&cad);
+    if hit(Do::Undo) && !own {
+        cad.undo();
+    }
+    if hit(Do::Redo) && !own {
+        cad.redo();
+    }
+    if hit(Do::Save) {
+        commands::save_doc(&mut cad, false);
+    }
+    if hit(Do::SaveAs) {
+        commands::save_doc(&mut cad, true);
+    }
+    // Copy and paste features (a sketch has its own, see `sketch_mode`).
+    if cad.sketch.is_none() && cad.pm.is_none() && !cad.in_assembly() && !own {
+        if hit(Do::Copy) {
+            commands::copy_features(&mut cad);
         }
-        if keys.just_pressed(KeyCode::KeyY) && !own {
-            cad.redo();
-        }
-        if keys.just_pressed(KeyCode::KeyS) {
-            commands::save_doc(&mut cad, shift);
-        }
-        // Copy and paste features (a sketch has its own, see `sketch_mode`).
-        if cad.sketch.is_none() && cad.pm.is_none() && !cad.in_assembly() && !crate::sketch3d::active(&cad) {
-            if keys.just_pressed(KeyCode::KeyC) {
-                commands::copy_features(&mut cad);
-            }
-            if keys.just_pressed(KeyCode::KeyV) {
-                commands::paste_features(&mut cad);
-            }
-        } else if cad.sketch.is_some() && cad.pm.is_none() && !crate::sketch3d::active(&cad) && keys.just_pressed(KeyCode::KeyV) {
-            // A copied sketch's lines and curves into the open sketch.
+        if hit(Do::Paste) {
             commands::paste_features(&mut cad);
         }
-        if keys.just_pressed(KeyCode::KeyO) {
-            commands::open_doc(&mut cad);
-        }
-        if keys.just_pressed(KeyCode::KeyW) {
-            commands::close_doc(&mut cad);
-            return;
-        }
-        if keys.just_pressed(KeyCode::KeyN) {
-            commands::new_doc(&mut cad);
-        }
-        // The next open document (SolidWorks: Ctrl+Tab).
-        let n = crate::tabs::count(&cad);
-        if keys.just_pressed(KeyCode::Tab) && n > 1 {
-            cad.tab_req = Some((cad.tab_at + 1) % n);
-        }
-        if keys.just_pressed(KeyCode::KeyB) || keys.just_pressed(KeyCode::KeyQ) {
-            if keys.just_pressed(KeyCode::KeyQ) {
-                kernel.0 = mendy_kernel::Kernel::new();
-                if let Some(a) = &mut cad.asm {
-                    a.forget_shapes();
-                }
-            }
-            // Parts saved elsewhere since come into the assembly.
-            crate::assembly::reload_parts(&mut cad);
-            cad.needs_rebuild = true;
-            if let Some(pm) = &mut cad.pm {
-                pm.preview_dirty = true;
-            }
-        }
-        let views = [
-            (KeyCode::Digit1, StdView::Front),
-            (KeyCode::Digit2, StdView::Back),
-            (KeyCode::Digit3, StdView::Left),
-            (KeyCode::Digit4, StdView::Right),
-            (KeyCode::Digit5, StdView::Top),
-            (KeyCode::Digit6, StdView::Bottom),
-            (KeyCode::Digit7, StdView::Isometric),
-        ];
-        for (k, v) in views {
-            if keys.just_pressed(k) {
-                cad.view_requests.push(ViewRequest::Std(v));
-            }
-        }
-        if keys.just_pressed(KeyCode::Space) {
-            let open = crate::view_selector::shown(&cad);
-            crate::view_selector::close(&mut cad);
-            cad.view_selector = !open;
-        }
-        if keys.just_pressed(KeyCode::Digit8) {
-            if let Some(f) = normal_to_target(&cad) {
-                cad.view_requests.push(ViewRequest::NormalToggle(f));
-            }
-        }
+    } else if cad.sketch.is_some() && cad.pm.is_none() && !own && hit(Do::Paste) {
+        // A copied sketch's lines and curves into the open sketch.
+        commands::paste_features(&mut cad);
+    }
+    if hit(Do::Open) {
+        commands::open_doc(&mut cad);
+    }
+    if hit(Do::Close) {
+        commands::close_doc(&mut cad);
         return;
     }
-    if keys.just_pressed(KeyCode::KeyF) {
+    if hit(Do::New) {
+        commands::new_doc(&mut cad);
+    }
+    // The next open document (SolidWorks: Ctrl+Tab).
+    let n = crate::tabs::count(&cad);
+    if hit(Do::NextDocument) && n > 1 {
+        cad.tab_req = Some((cad.tab_at + 1) % n);
+    }
+    let force = hit(Do::ForceRebuild);
+    if hit(Do::Rebuild) || force {
+        if force {
+            kernel.0 = mendy_kernel::Kernel::new();
+            if let Some(a) = &mut cad.asm {
+                a.forget_shapes();
+            }
+        }
+        // Parts saved elsewhere since come into the assembly.
+        crate::assembly::reload_parts(&mut cad);
+        cad.needs_rebuild = true;
+        if let Some(pm) = &mut cad.pm {
+            pm.preview_dirty = true;
+        }
+    }
+    let views = [
+        (Do::Front, StdView::Front),
+        (Do::Back, StdView::Back),
+        (Do::Left, StdView::Left),
+        (Do::Right, StdView::Right),
+        (Do::Top, StdView::Top),
+        (Do::Bottom, StdView::Bottom),
+        (Do::Isometric, StdView::Isometric),
+    ];
+    for (d, v) in views {
+        if hit(d) {
+            cad.view_requests.push(ViewRequest::Std(v));
+        }
+    }
+    if hit(Do::ViewSelector) {
+        let open = crate::view_selector::shown(&cad);
+        crate::view_selector::close(&mut cad);
+        cad.view_selector = !open;
+    }
+    if hit(Do::NormalTo) {
+        if let Some(f) = normal_to_target(&cad) {
+            cad.view_requests.push(ViewRequest::NormalToggle(f));
+        }
+    }
+    if hit(Do::ZoomFit) {
         cad.view_requests.push(ViewRequest::Fit);
     }
     // The Selection Filter: F5 shows it; X, E and V filter faces, edges and vertices.
-    if keys.just_pressed(KeyCode::F5) {
+    if hit(Do::Filter) {
         cad.filter.toggle();
     }
-    if cad.sketch.is_none() && !cad.in_assembly() && !keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+    if cad.sketch.is_none() && !cad.in_assembly() {
         let f = &mut cad.filter;
-        for (k, on) in [(KeyCode::KeyX, &mut f.faces), (KeyCode::KeyE, &mut f.edges), (KeyCode::KeyV, &mut f.vertices)] {
-            if keys.just_pressed(k) {
+        for (d, on) in [(Do::FilterFaces, &mut f.faces), (Do::FilterEdges, &mut f.edges), (Do::FilterVertices, &mut f.vertices)] {
+            if hit(d) {
                 *on = !*on;
             }
         }
     }
-    if keys.just_pressed(KeyCode::Space) {
+    if hit(Do::Orientation) {
         let open = cad.orientation_popup || cad.view_selector;
         crate::view_selector::close(&mut cad);
         cad.orientation_popup = !open;
     }
+    // Z zooms out, Shift+Z zooms in (SolidWorks).
+    if hit(Do::ZoomOut) {
+        cad.zoom_step = 1.25;
+    }
+    if hit(Do::ZoomIn) {
+        cad.zoom_step = 0.8;
+    }
+    // The keys below do nothing with Ctrl.
+    if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) && !hit(Do::ShortcutBar) {
+        return;
+    }
     let assembly = cad.in_assembly();
-    if keys.just_pressed(KeyCode::KeyS) && !assembly {
+    if hit(Do::ShortcutBar) && !assembly {
         cad.shortcut_bar = if cad.shortcut_bar.is_some() { None } else { vi.cursor };
     }
     if (cad.sim.edit.is_some() || cad.cam.edit.is_some()) && !assembly {
@@ -458,10 +492,6 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
         if cad.confirm_delete.is_none() {
             crate::ui::delete_selected_features(&mut cad);
         }
-    }
-    if keys.just_pressed(KeyCode::KeyZ) {
-        // Z zooms out, Shift+Z zooms in (SolidWorks).
-        cad.zoom_step = if shift { 0.8 } else { 1.25 };
     }
 }
 

@@ -2450,6 +2450,12 @@ static void collect_colors(
         for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
             inherited[reinterpret_cast<uint64_t>(ex.Current().TShape().get())] = rgb;
         }
+        // Mendy CAD: a surface body, or the shell of a solid: its faces.
+        if (type == TopAbs_SHELL || !TopExp_Explorer(shape, TopAbs_SOLID).More()) {
+            for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+                inherited[reinterpret_cast<uint64_t>(ex.Current().TShape().get())] = rgb;
+            }
+        }
     }
     colorMap.insert(inherited.begin(), inherited.end());
 }

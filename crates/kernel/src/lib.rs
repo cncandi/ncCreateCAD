@@ -1058,10 +1058,20 @@ fn faces_where<'a>(solids: impl IntoIterator<Item = &'a Solid>, keep: impl Fn(us
             let (also, ring) = (vec![], None);
             #[cfg(feature = "own")]
             let (also, ring) = if planar && center.distance(c) > 1e-7 { (f.rim_nearest(k(c)).into_iter().map(d).collect(), f.ring_about(k(c)).map(|(o, r)| (d(o), r))) } else { (vec![], None) };
-            faces.push(FaceInfo { id: f.id(), center, also, ring, area, radius, edges: vec![], normal: d(n).normalize_or_zero(), planar, axis, cone, ball, solid: si });
+            faces.push(FaceInfo { id: f.id(), center, also, ring, area, radius, edges: vec![], normal: d(n).normalize_or_zero(), planar, axis, cone, ball, color: color_of(s, f), solid: si });
         }
     }
     faces
+}
+
+/// The color of a face, or that of its body, as imported.
+pub(crate) fn color_of(s: &Solid, f: &cadrum::Face) -> Option<[f32; 3]> {
+    let all = s.colormap();
+    if all.is_empty() {
+        return None;
+    }
+    let c = all.get(&f.id()).or_else(|| all.get(&s.id()))?;
+    Some([c.r, c.g, c.b]).filter(|c| c.iter().all(|x| (0.0..=1.0).contains(x)))
 }
 
 fn polyline(e: &Edge) -> Vec<DVec3> {

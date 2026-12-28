@@ -100,6 +100,13 @@ pub struct Hits {
 
 /// Where a stretch of curve meets a surface; touching counts within `tol`.
 pub fn hits(c: &Curve, a: f64, b: f64, s: &Surf, tol: f64) -> Hits {
+    hits_in(c, a, b, s, tol, None)
+}
+
+/// The same, where only what is in a box is wanted: the stretches of the curve
+/// that stay out of it are not looked at (some of what is outside may still be
+/// among what is found).
+pub fn hits_in(c: &Curve, a: f64, b: f64, s: &Surf, tol: f64, within: Option<&Bbox>) -> Hits {
     let mut out = vec![];
     // A line and an extrusion: seen along the way that is drawn, a line and
     // the curve it is drawn of.
@@ -155,14 +162,53 @@ pub fn hits(c: &Curve, a: f64, b: f64, s: &Surf, tol: f64) -> Hits {
         (d, g.dot(e[1]), e[1].length(), n.foot)
     };
     let size = size_of(s);
+    // May the curve be in the box between two of its points? (No point of it
+    // is farther from both than it is long between them.)
+    let within = within.map(|x| x.grow(0.01));
+    let there = |t0: f64, t1: f64| {
+        within.is_none_or(|x| {
+            let (p, q) = (c.eval(t0), c.eval(t1));
+            Bbox::of([p[0], q[0]]).grow(p[1].length().max(q[1].length()) * (t1 - t0) * 1.2).touches(&x)
+        })
+    };
     let ts = c.pieces(a, b);
     type At = (f64, f64, f64, DVec3);
     let mut stack: Vec<(f64, At, f64, At, u32)> = vec![];
-    let v: Vec<_> = ts.iter().map(|t| f(*t)).collect();
-    for i in (0..ts.len() - 1).rev() {
-        stack.push((ts[i], v[i], ts[i + 1], v[i + 1], 0));
+    let wanted: Vec<bool> = ts.windows(2).map(|w| there(w[0], w[1])).collect();
+    let n = ts.len();
+    // (From a point far off the surface the curve cannot be back at it sooner
+    // than it is long: the stretches until then are passed over, by half of
+    // that at a time, for what is nearest is not always found.)
+    let mut wanted = wanted;
+    let long: Vec<f64> = if n > 8 { ts.windows(2).map(|w| c.eval(w[0])[1].length().max(c.eval(w[1])[1].length()) * (w[1] - w[0]) * 1.2).collect() } else { vec![] };
+    let mut v: Vec<Option<At>> = vec![None; n];
+    let mut i = 0;
+    while i < n {
+        if i > 0 && wanted[i - 1] || i + 1 < n && wanted[i] {
+            let x = f(ts[i]);
+            v[i] = Some(x);
+            let (mut free, mut j) = (0.5 * x.0.abs() - 2.0 * tol, i);
+            while j < long.len() && free > long[j] {
+                free -= long[j];
+                j += 1;
+            }
+            if j > i + 1 {
+                wanted[i..j].fill(false);
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    for i in (0..n - 1).rev().filter(|i| wanted[*i]) {
+        if let (Some(x), Some(y)) = (v[i], v[i + 1]) {
+            stack.push((ts[i], x, ts[i + 1], y, 0));
+        }
     }
     while let Some((t0, f0, t1, f1, depth)) = stack.pop() {
+        if depth > 0 && !there(t0, t1) {
+            continue;
+        }
         let h = t1 - t0;
         let l = f0.2.max(f1.2) * h * 1.2;
         // (An end on the surface is on the side the curve leaves it to: there

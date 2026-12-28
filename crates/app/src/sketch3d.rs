@@ -386,7 +386,7 @@ pub fn input(cad: &mut Cad, vi: &ViewInfo, cur: Vec2, buttons: &ButtonInput<Mous
     let ctrl = keys.is_some_and(|k| k.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]));
     // Not while a field of the PropertyManager is typed in.
     if let Some(k) = keys {
-        keys_input(cad, k, ctrl);
+        keys_input(cad, k);
     }
     if cad.s3.modify.is_some() {
         return true;
@@ -539,7 +539,7 @@ pub fn input(cad: &mut Cad, vi: &ViewInfo, cur: Vec2, buttons: &ButtonInput<Mous
     }
 }
 
-fn keys_input(cad: &mut Cad, keys: &ButtonInput<KeyCode>, ctrl: bool) {
+fn keys_input(cad: &mut Cad, keys: &ButtonInput<KeyCode>) {
     if keys.just_pressed(KeyCode::Escape) {
         let u = &mut cad.s3;
         if u.modify.is_some() {
@@ -567,10 +567,10 @@ fn keys_input(cad: &mut Cad, keys: &ButtonInput<KeyCode>, ctrl: bool) {
     if keys.just_pressed(KeyCode::Delete) {
         delete_selected(cad);
     }
-    if ctrl && keys.just_pressed(KeyCode::KeyZ) {
+    if crate::shortcuts::hit(keys, crate::shortcuts::Do::Undo) {
         undo(cad, true);
     }
-    if ctrl && keys.just_pressed(KeyCode::KeyY) {
+    if crate::shortcuts::hit(keys, crate::shortcuts::Do::Redo) {
         undo(cad, false);
     }
 }

@@ -158,6 +158,7 @@ fn ring(ctx: &egui::Context, r: Rect) {
 
 /// The keys a tablet has not, at the foot of the graphics area.
 fn bar(ctx: &egui::Context, cad: &mut Cad, vp: egui::Rect) {
+    use crate::shortcuts::{Do, hidden};
     let open = cad.pm.is_some() || cad.sketch.is_some();
     egui::Area::new(egui::Id::new("tablet_bar")).order(egui::Order::Foreground).pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(egui::pos2(vp.center().x, vp.max.y - 10.0)).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
@@ -175,20 +176,20 @@ fn bar(ctx: &egui::Context, cad: &mut Cad, vp: egui::Rect) {
                 }
                 ui.separator();
                 if big(ui, "Undo", "Undo (Ctrl+Z)") {
-                    press(&[KeyCode::ControlLeft, KeyCode::KeyZ]);
+                    press(&[hidden(Do::Undo)]);
                 }
                 if big(ui, "Redo", "Redo (Ctrl+Y)") {
-                    press(&[KeyCode::ControlLeft, KeyCode::KeyY]);
+                    press(&[hidden(Do::Redo)]);
                 }
                 if big(ui, "Delete", "Delete what is selected") {
                     press(&[KeyCode::Delete]);
                 }
                 ui.separator();
                 if big(ui, "Fit", "Zoom to Fit (F)") {
-                    press(&[KeyCode::KeyF]);
+                    press(&[hidden(Do::ZoomFit)]);
                 }
                 if big(ui, "Normal To", "Look straight at the selected face or plane, or the sketch (Ctrl+8)") {
-                    press(&[KeyCode::ControlLeft, KeyCode::Digit8]);
+                    press(&[hidden(Do::NormalTo)]);
                 }
                 let ctrl = CTRL.load(Ordering::Relaxed);
                 let r = ui.add(egui::Button::new(egui::RichText::new("Ctrl").size(15.0)).min_size(vec2(52.0, 40.0)).selected(ctrl)).on_hover_text("Held down until tapped again: taps add to the selection");

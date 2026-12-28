@@ -1,7 +1,7 @@
 use mendy_document::extra::Extra;
 use mendy_document::import::Blob;
 use mendy_document::*;
-use mendy_kernel::{Kernel, import};
+use mendy_kernel::{BuildOutput, Kernel, import};
 
 fn part(data: Blob) -> Document {
     let mut d = Document::new("Imported");
@@ -108,4 +108,56 @@ fn bad_files_are_refused() {
     assert!(import::read("stl", &stl(&many)).err().unwrap().contains("pieces"));
     let out = Kernel::new().rebuild(&part(Blob::from("AAAA".to_string())), None);
     assert_eq!(out.errors.len(), 1);
+}
+
+/// The colors of a STEP file: of a body, of a face of it, and none.
+#[test]
+fn step_colors_are_kept() {
+    let mut t = block([0.0; 3], 10.0);
+    t.extend(block([20.0, 0.0, 0.0], 5.0));
+    let mut k = Kernel::new();
+    k.rebuild(&part(import::read("stl", &stl(&t)).unwrap().data), None);
+    let mut step = vec![];
+    k.write_step(&mut step).unwrap();
+    let step = String::from_utf8(step).unwrap();
+    // As other programs write them, beside what is there.
+    let ids = |what: &str| -> Vec<String> { step.split(';').filter(|l| l.contains(&format!("={what}(")) || l.contains(&format!("= {what}("))).map(|l| l.trim().split(['=', ' ']).next().unwrap().to_string()).collect() };
+    let (bodies, faces) = (ids("MANIFOLD_SOLID_BREP"), ids("ADVANCED_FACE"));
+    assert_eq!((bodies.len(), faces.len()), (2, 12));
+    let painted = |on: &[(&String, [f32; 3])]| {
+        let (mut s, mut n, mut items) = (String::new(), 900_000, vec![]);
+        for (item, c) in on {
+            s += &format!(
+                "#{}=COLOUR_RGB('',{:?},{:?},{:?});#{}=FILL_AREA_STYLE_COLOUR('',#{});#{}=FILL_AREA_STYLE('',(#{}));#{}=SURFACE_STYLE_FILL_AREA(#{});#{}=SURFACE_SIDE_STYLE('',(#{}));#{}=SURFACE_STYLE_USAGE(.BOTH.,#{});#{}=PRESENTATION_STYLE_ASSIGNMENT((#{}));#{}=STYLED_ITEM('',(#{}),{item});\n",
+                n, c[0], c[1], c[2], n + 1, n, n + 2, n + 1, n + 3, n + 2, n + 4, n + 3, n + 5, n + 4, n + 6, n + 5, n + 7, n + 6
+            );
+            items.push(format!("#{}", n + 7));
+            n += 10;
+        }
+        s += &format!("#{n}=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),$);\n", items.join(","));
+        let at = step.rfind("ENDSEC;").unwrap();
+        format!("{}{s}{}", &step[..at], &step[at..]).into_bytes()
+    };
+    const RED: [f32; 3] = [1.0, 0.0, 0.0];
+    const BLUE: [f32; 3] = [0.0, 0.25, 1.0];
+    let count = |o: &BuildOutput, c| o.faces.iter().filter(|f| f.color == c).count();
+    // One body red with a blue face, the other of no color.
+    let i = import::read("step", &painted(&[(&bodies[0], RED), (&faces[2], BLUE)])).unwrap();
+    assert_eq!(i.color, None);
+    let mut d = part(i.data);
+    let out = Kernel::new().rebuild(&d, None);
+    assert_eq!((count(&out, Some(RED)), count(&out, Some(BLUE)), count(&out, None)), (5, 1, 6));
+    // Still so after more was done to it, and saved.
+    let mut s = sketch::Sketch::new();
+    let c = s.add_point(DVec2::new(5.0, 5.0));
+    s.add_entity(sketch::EntityKind::Circle { center: c, radius: 2.0 }, false);
+    let id = d.add_feature(FeatureKind::Sketch { plane: PlaneRef::Std(StdPlane::Front), sketch: s });
+    d.add_feature(FeatureKind::Extrude { sketch: id, cut: true, params: ExtrudeParams { end: EndCondition::ThroughAll, reverse: true, ..Default::default() } });
+    let d: Document = Document::from_json(&d.to_json()).unwrap();
+    let out = Kernel::new().rebuild(&d, None);
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!((count(&out, Some(RED)), count(&out, Some(BLUE)), count(&out, None)), (6, 1, 6), "the hole is as its body");
+    // All of it colored: the part has the color of most faces.
+    let i = import::read("step", &painted(&[(&bodies[0], RED), (&bodies[1], BLUE), (&faces[2], BLUE)])).unwrap();
+    assert_eq!(i.color, Some(BLUE));
 }

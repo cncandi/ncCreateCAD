@@ -210,3 +210,70 @@ fn a_flanged_sheet_is_hollow() {
         }
     }
 }
+
+/// Two bores that meet at a right angle, one of them out half over a step at
+/// the height of its axis: around the rim it has there the walls go on until
+/// they meet. (Each of three faces left that corner to the next.)
+#[test]
+fn an_elbow_out_over_a_step() {
+    let whole = (&block([0.0, -30.0, -30.0], [80.0, 30.0, 30.0]) - &block([40.0, 0.0, -40.0], [100.0, 40.0, 40.0])).build().unwrap();
+    // (With a slot that the walls close: it takes the longer way.)
+    let whole = (&whole - &block([10.0, 20.0, -40.0], [13.0, 40.0, 40.0])).build().unwrap();
+    let along = Solid::cylinder(14.0, DVec3::X * 50.0).translate(DVec3::X * -10.0);
+    let down = Solid::cylinder(14.0, DVec3::Y * 20.0).translate(DVec3::new(40.0, -20.0, 0.0));
+    let s = (&(&whole - &along).build().unwrap() - &down).build().unwrap();
+    let open = s.iter_face().find(|f| (f.center().y + 30.0).abs() < 1e-6).unwrap();
+    let m = s.shell(5.0, [open]).unwrap();
+    assert!(m.is_valid());
+    // What is left of the bores, by slices across them `h` to either side of
+    // the axes: along to 40, on to 45 over the new step but not within 5 of
+    // the rim, and the one down, from 15 under the axis to the new step.
+    let n = 100_000;
+    let slice = |h: f64| 45.0 * 2.0 * h + 5.0 * (h - 5.0).max(0.0) - h * (5.0 - h).max(0.0) + 20.0 * h + h * (15.0 - h);
+    let left: f64 = (0..n).map(|i| 9.0 * (((i as f64 + 0.5) / n as f64 - 0.5) * std::f64::consts::PI).cos()).map(|h| slice(h) * h * std::f64::consts::PI / n as f64).sum();
+    let want = 70.0 * 50.0 * 65.0 + 70.0 * 40.0 * 35.0 - left - s.volume();
+    assert!((m.volume() - want).abs() < 1e-6 * want, "{}, not {want}", m.volume());
+}
+
+/// Out over a letter on its plate, whose outline bends in more tightly than the
+/// wall is thick: the wall of that curve folds over there and back again.
+#[test]
+fn a_curve_out_past_its_own_bend() {
+    let at = |a: f64| DVec3::new(a.cos(), a.sin(), 0.0) * (10.0 + 6.0 * (2.0 * a).cos());
+    let pts: Vec<DVec3> = (0..48).map(|i| at(i as f64 / 48.0 * std::f64::consts::TAU)).collect();
+    let side = Edge::bspline(&pts, BSplineEnd::Periodic).unwrap();
+    let letter = Solid::extrude([&side], DVec3::Z * 12.0).unwrap().translate(DVec3::Z * 3.0);
+    let s = (&block([-30.0, -20.0, 0.0], [30.0, 20.0, 5.0]) + &letter).build().unwrap();
+    let open = s.iter_face().find(|f| f.center().z.abs() < 1e-6).unwrap();
+    let t = 2.0;
+    let m = s.shell(t, [open]).unwrap();
+    assert!(m.is_valid());
+    // The outline grown by the wall, a quarter of it, by strips.
+    let line: Vec<DVec3> = (0..=600).map(|i| at(i as f64 / 600.0 * std::f64::consts::FRAC_PI_2)).collect();
+    let h = 0.02;
+    let inside = |p: DVec3| p.length() < 10.0 + 6.0 * (2.0 * p.y.atan2(p.x)).cos();
+    let near = |p: DVec3| line.windows(2).any(|w| { let d = w[1] - w[0]; p.distance(w[0] + d * ((p - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0)) < t });
+    let area = (0..950 * 700).map(|i| DVec3::new((i % 950) as f64 + 0.5, (i / 950) as f64 + 0.5, 0.0) * h).filter(|p| inside(*p) || near(*p)).count() as f64 * h * h * 4.0;
+    let want = 64.0 * 44.0 * 7.0 + area * 10.0 - s.volume();
+    assert!((m.volume() - want).abs() < 1e-3 * want, "{}, not {want}", m.volume());
+}
+
+/// Out over a blade that an arm ends at: the walls of the arm end there too,
+/// and do not come out again on the far side of the blade, whose outline is
+/// one curve that comes round.
+#[test]
+fn an_arm_out_to_a_blade() {
+    let at = |a: f64| DVec3::new(7.0 * a.cos(), 45.0 * a.sin(), 0.0);
+    let pts: Vec<DVec3> = (0..64).map(|i| at(i as f64 / 64.0 * std::f64::consts::TAU)).collect();
+    let side = Edge::bspline(&pts, BSplineEnd::Periodic).unwrap();
+    let blade = Solid::extrude([&side], DVec3::Z * 100.0).unwrap();
+    let s = (&blade + &block([-90.0, -11.0, 40.0], [0.0, 11.0, 52.0])).build().unwrap();
+    let round = (&block([-300.0; 3], [300.0; 3]) - &s).build().unwrap();
+    let walls = hollow::Walls::new(round.body(), 10.0, &|f| f.bbox().size() > 500.0);
+    for (y, z) in [(0.0, 46.0), (15.0, 35.0), (-15.0, 35.0), (15.0, 57.0), (13.0, 38.0)] {
+        assert!(!walls.free(DVec3::new(12.0, y, z)), "no wall at {y} {z}");
+        for x in [18.0, 25.0, 40.0] {
+            assert!(walls.free(DVec3::new(x, y, z)), "a wall at {x} {y} {z}");
+        }
+    }
+}

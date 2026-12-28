@@ -646,6 +646,8 @@ pub struct Cad {
     pub about: bool,
     /// Help > Keyboard Shortcuts.
     pub shortcuts: bool,
+    /// Tools > Customize, while it is open.
+    pub keys: Option<crate::shortcuts::Editor>,
     /// Flat Pattern DXF was clicked.
     pub export_flat: bool,
     pub donate: bool,
@@ -957,6 +959,7 @@ impl Default for Cad {
             mass_props: false,
             about: false,
             shortcuts: false,
+            keys: None,
             export_flat: false,
             donate: false,
             donate_qr: false,

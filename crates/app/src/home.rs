@@ -96,6 +96,11 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, bar: &mut TitleBar, quit: &mut
                             });
                         }
                         crate::profiles::menu(ui, cad);
+                        crate::lang::menu(ui);
+                    if crate::icons::menu_item(ui, "Customize...").clicked() {
+                        crate::shortcuts::open(cad);
+                        ui.close();
+                    }
                         if crate::icons::menu_item(ui, "Options...").clicked() {
                             crate::prefs_ui::open(cad, crate::prefs_ui::Page::General);
                             ui.close();

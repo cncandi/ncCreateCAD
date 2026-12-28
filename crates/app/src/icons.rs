@@ -84,6 +84,9 @@ pub enum Icon {
     NormalTo,
     /// The floor's grid.
     Grid,
+    /// Languages.
+    Globe,
+    Keyboard,
     Eye,
     Appearance,
     Decal,
@@ -1123,6 +1126,26 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, enabled: bool) {
                 line(painter, r, (0.02 + 0.7 * t, 0.8), (0.28 + 0.7 * t, 0.25), s);
             }
         }
+        Icon::Globe => {
+            let (c, k) = (r.center(), r.width() * 0.44);
+            let s = Stroke::new(1.0, Color32::from_rgb(28, 92, 160));
+            painter.circle(c, k, Color32::from_rgb(196, 224, 248), s);
+            painter.add(Shape::ellipse_stroke(c, vec2(k * 0.45, k), s));
+            painter.line_segment([c - vec2(k, 0.0), c + vec2(k, 0.0)], s);
+            for y in [-0.5, 0.5] {
+                painter.line_segment([c + vec2(-k * 0.86, k * y), c + vec2(k * 0.86, k * y)], s);
+            }
+        }
+        Icon::Keyboard => {
+            let s = Stroke::new(1.0, Color32::from_rgb(90, 96, 108));
+            painter.rect(Rect::from_min_max(p(r, 0.02, 0.24), p(r, 0.98, 0.8)), 2.0, Color32::from_rgb(236, 239, 244), s, egui::StrokeKind::Inside);
+            for (y, xs) in [(0.38, &[0.17, 0.34, 0.5, 0.66, 0.83][..]), (0.52, &[0.17, 0.34, 0.5, 0.66, 0.83][..])] {
+                for x in xs {
+                    painter.circle_filled(p(r, *x, y), r.width() * 0.05, s.color);
+                }
+            }
+            line(painter, r, (0.3, 0.67), (0.7, 0.67), Stroke::new(1.4, s.color));
+        }
         Icon::Eye => {
             painter.add(Shape::ellipse_stroke(p(r, 0.5, 0.5), vec2(r.width() * 0.42, r.height() * 0.22), ink));
             painter.circle_filled(p(r, 0.5, 0.5), r.width() * 0.13, BLUE);
@@ -1533,6 +1556,7 @@ pub fn menu_icon(text: &str) -> Option<Icon> {
     let has = |w: &str| t.contains(w);
     Some(match t {
         _ if has("3d printing") || has("post process") => Icon::Printer,
+        _ if t.starts_with("customize") || t.starts_with("keyboard") => Icon::Keyboard,
         _ if t.starts_with("new part") => Icon::Part,
         _ if t.starts_with("new assembly") => Icon::Assembly,
         _ if t.starts_with("new drawing") || has("make drawing") || t == "standard 3 view" => Icon::Drawing,
@@ -1730,6 +1754,7 @@ fn row(ui: &mut egui::Ui, enabled: bool, text: &str, room: f32, picture: impl Fn
         Some(i) => (text[..i].trim(), text[i..].trim().trim_start_matches('(').trim_end_matches(')')),
         None => (text, ""),
     };
+    let keys = crate::shortcuts::shown(keys);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let vis = ui.visuals().clone();
     let ink = if enabled { vis.widgets.inactive.fg_stroke.color } else { vis.weak_text_color() };

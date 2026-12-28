@@ -60,6 +60,23 @@ pub fn body_target(out: &BuildOutput, body: usize) -> Option<Target> {
     out.bodies.get(body).map(|b| Target::Body(mendy_document::BodyMark { center: b.home, volume: b.volume, surface: b.surface }))
 }
 
+/// Which of the imported colors is the color of the part.
+fn main_color(part: [f32; 3], out: &BuildOutput) -> Option<[f32; 3]> {
+    let mut count: HashMap<[u32; 3], usize> = HashMap::new();
+    for f in &out.faces {
+        // With faces of no color, those are the part's.
+        let c = f.color;
+        if c == Some(part) {
+            return c;
+        }
+        *count.entry(c.map_or([u32::MAX; 3], |c| c.map(f32::to_bits))).or_default() += 1;
+    }
+    if count.contains_key(&[u32::MAX; 3]) {
+        return None;
+    }
+    count.into_iter().max_by_key(|c| (c.1, c.0)).map(|c| c.0.map(f32::from_bits))
+}
+
 /// The appearances of a part, put on the faces of it that begin at `first`.
 fn put(doc: &Document, out: &BuildOutput, first: usize, list: &mut Vec<Appearance>, face: &mut [u16]) {
     let mut add = |a: &Appearance| -> u16 {
@@ -73,6 +90,16 @@ fn put(doc: &Document, out: &BuildOutput, first: usize, list: &mut Vec<Appearanc
         // The color of the part is the document's, whoever changes it.
         let n = add(&Appearance { color: doc.color, ..l.clone() });
         face[first..first + out.faces.len()].fill(n);
+    }
+    // As imported, unless the part was given an appearance since. The color
+    // most faces have is the part's own, which can be changed.
+    if doc.look.is_none() && out.faces.iter().any(|f| f.color.is_some()) {
+        let main = main_color(doc.color, out);
+        for (i, f) in out.faces.iter().enumerate() {
+            if let Some(c) = f.color.filter(|c| Some(*c) != main) {
+                face[first + i] = add(&Appearance { name: "imported color".into(), ..Appearance::plain(c) });
+            }
+        }
     }
     // Faces are stronger than features, features than bodies.
     for (rank, p) in [0, 1, 2].into_iter().flat_map(|r| doc.paints.iter().map(move |p| (r, p))) {
