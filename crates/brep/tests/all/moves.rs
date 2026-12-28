@@ -685,3 +685,23 @@ fn a_draft_beside_a_slanted_face() {
     let gone: Vec<f64> = made.iter().flatten().map(|m| { assert!(m.is_valid()); s.volume() - m.volume() }).collect();
     assert!(gone.iter().any(|v| (v - want).abs() < 1e-4 * want), "{gone:?} for {want}");
 }
+
+/// A round moved in by its own radius is nothing any more. The faces beside
+/// it met then, and the body was larger than before.
+#[test]
+fn a_round_moved_in_by_its_radius() {
+    let post = Solid::cylinder(20.0, DVec3::Z * 30.0);
+    let edge = post.iter_edge().max_by(|a, b| a.start_point().z.total_cmp(&b.start_point().z)).unwrap();
+    let s = post.fillet_edges(1.0, [edge]).unwrap();
+    let round = s.iter_face().find(|f| matches!(f.surface().map(|s| s.kind), Some(SurfaceKind::Torus { .. }))).unwrap().id();
+    for by in [-0.5, -0.99, -1.0, -1.5] {
+        if let Ok(m) = s.offset_faces(&[round], by) {
+            let d = m.iter().map(|m| m.volume()).sum::<f64>() - s.volume();
+            // No more than if all of it were moved in.
+            let all: f64 = s.iter_face().map(|f| f.area()).sum();
+            assert!(d < 0.0 && d > by * all, "by {by}: {d}");
+        }
+    }
+    assert!(s.offset_faces(&[round], -0.5).is_ok());
+    assert!(s.offset_faces(&[round], 0.5).unwrap()[0].volume() > s.volume());
+}

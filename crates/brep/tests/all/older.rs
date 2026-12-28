@@ -34,7 +34,9 @@ fn with_their_colors() {
     }
     let v = read(&b);
     let green = |c: &&Color| c.g == 1.0;
-    assert_eq!(v[0].colormap().len(), 15);
+    // Its faces, and itself: for what is cut into it later.
+    assert_eq!(v[0].colormap().len(), 16);
+    assert_eq!(v[0].colormap()[&v[0].id()].r, 0.5);
     assert_eq!(v[0].colormap().values().filter(green).count(), 1);
 }
 

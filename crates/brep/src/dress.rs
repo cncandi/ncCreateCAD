@@ -184,6 +184,17 @@ impl Solid {
                 return Err(Error::Offset("the wall behind the face is no thicker than that".into()));
             }
         }
+        // Out, faces only put on, and in, they only take off. (A round moved in
+        // by its radius is nothing any more; were the faces beside it to meet
+        // then, the body would be larger than before.)
+        let was = std::cell::OnceCell::new();
+        let right = |m: crate::boolean::Made| -> Result<crate::boolean::Made, String> {
+            let was: f64 = *was.get_or_init(|| self.body.volume());
+            if self.body.closed() && (m.body.volume() - was) * by.signum() < -1e-7 * was.abs() {
+                return Err("a face would be gone before it is there".into());
+            }
+            Ok(m)
+        };
         let faces = &moved::halves(&self.body, faces)[..];
         if let [id] = faces
             && let Some(i) = self.body.faces.iter().position(|f| f.id == *id)
@@ -198,20 +209,20 @@ impl Solid {
         // (a flat face moved keeps its own edge).
         let run = moved::smooth_run(&self.body, faces);
         let pipe = run.len() > faces.len() && self.body.faces.iter().filter(|f| run.contains(&f.id)).all(|f| !matches!(f.s, crate::surf::Surf::Plane { .. }));
-        if pipe && let Ok(m) = moved::grown(&self.body, by, &|f| !run.contains(&f.id)) {
+        if pipe && let Ok(m) = moved::grown(&self.body, by, &|f| !run.contains(&f.id)).and_then(right) {
             return Ok(self.pieces(m.body, m.from));
         }
         // (Plainly first, both: what a wall takes is found far slower.)
         let (one, all) = (|f: &F| faces.contains(&f.id), |f: &F| run.contains(&f.id));
         let more = run.len() > faces.len() && !pipe;
-        let m = moved::pushed_plainly(&self.body, by, &one).or_else(|e| {
-            let plainly = if more { moved::pushed_plainly(&self.body, by, &all) } else { Err(e.clone()) };
+        let m = moved::pushed_plainly(&self.body, by, &one).and_then(right).or_else(|e| {
+            let plainly = if more { moved::pushed_plainly(&self.body, by, &all).and_then(right) } else { Err(e.clone()) };
             // (What all of a bent run could not be made of, its walls and all,
             // one face of it is not either.)
             if pipe && self.body.faces.iter().any(|f| run.contains(&f.id) && matches!(f.s, Surf::Sheet(_))) {
                 return Err(e);
             }
-            plainly.or_else(|_| moved::pushed_by_walls(&self.body, by, &one, e.clone())).or_else(|_| if more { moved::pushed_by_walls(&self.body, by, &all, e.clone()) } else { Err(e.clone()) })
+            plainly.or_else(|_| moved::pushed_by_walls(&self.body, by, &one, e.clone()).and_then(right)).or_else(|_| if more { moved::pushed_by_walls(&self.body, by, &all, e.clone()).and_then(right) } else { Err(e.clone()) })
         });
         let m = m.map_err(Error::Offset)?;
         Ok(self.pieces(m.body, m.from))
