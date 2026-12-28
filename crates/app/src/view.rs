@@ -94,7 +94,7 @@ pub fn update_view_info(mut vi: ResMut<ViewInfo>, layout: Res<UiLayout>, touch: 
     vi.eye = cam.eye;
     vi.viewport = layout.viewport;
     vi.cursor = touch.cursor.or(window.cursor_position());
-    vi.over_viewport = vi.cursor.is_some_and(|c| layout.viewport.contains(c)) && !layout.pointer_over_ui;
+    vi.over_viewport = vi.cursor.is_some_and(|c| layout.viewport.contains(c)) && !layout.pointer_over_ui && !layout.over_selector;
     vi.reach = if touch.finger() { 2.0 } else { 1.0 };
 }
 

@@ -23,13 +23,15 @@ pub struct UiLayout {
     /// Logical-pixel rect of the 3D viewport.
     pub viewport: Rect,
     pub pointer_over_ui: bool,
+    /// On the View Selector: nothing behind it is picked, but the view turns.
+    pub over_selector: bool,
     pub keyboard_free: bool,
     pub mid_drag_started_in_vp: bool,
 }
 
 impl Default for UiLayout {
     fn default() -> Self {
-        UiLayout { viewport: Rect::new(0.0, 0.0, 100.0, 100.0), pointer_over_ui: false, keyboard_free: true, mid_drag_started_in_vp: false }
+        UiLayout { viewport: Rect::new(0.0, 0.0, 100.0, 100.0), pointer_over_ui: false, over_selector: false, keyboard_free: true, mid_drag_started_in_vp: false }
     }
 }
 
@@ -296,7 +298,8 @@ pub fn ui_system(
     let pos = ctx.pointer_latest_pos();
     let over_layer = pos.and_then(|p| ctx.layer_id_at(p)).is_some_and(is_ui_layer);
     layout.pointer_over_ui = cad.prompt.is_some() || cad.notice.is_some() || cad.donate || pos.is_none_or(|p| !vp.contains(p)) || over_layer || ctx.egui_is_using_pointer() && !buttons.pressed(MouseButton::Middle);
-    if !layout.pointer_over_ui && !recording && touch.gesture.is_none() {
+    layout.over_selector = !recording && !cad.in_drawing && !cad.home && crate::view_selector::show(&ctx, &painter, vp, &vi, &mut cad, !layout.pointer_over_ui);
+    if !layout.pointer_over_ui && !layout.over_selector && !recording && touch.gesture.is_none() {
         crate::cursor::badge(&ctx, &cad, vp);
     }
     // A tree row pointed at before: the pointer is now elsewhere off the
@@ -5823,7 +5826,11 @@ fn popups(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
     }
     if cad.orientation_popup {
         let mut open = true;
-        egui::Window::new("Orientation").open(&mut open).collapsible(false).resizable(false).default_pos(pos2(vi.viewport.center().x - 80.0, vi.viewport.min.y + 50.0)).show(ctx, |ui| {
+        egui::Window::new("Orientation").open(&mut open).collapsible(false).resizable(false).pivot(Align2::RIGHT_TOP).default_pos(pos2(vi.viewport.max.x - 12.0, vi.viewport.min.y + 50.0)).show(ctx, |ui| {
+            let mut on = crate::prefs::get().view_selector;
+            if ui.checkbox(&mut on, "View Selector").on_hover_text("The cube around the model: click a face, an edge or a corner to look from there (Ctrl+Space: the cube alone)").changed() {
+                let _ = crate::prefs::set(crate::prefs::Prefs { view_selector: on, ..crate::prefs::get() });
+            }
             egui::Grid::new("views").show(ui, |ui| {
                 let mut b = |ui: &mut egui::Ui, v: StdView| {
                     if view_button(ui, v.icon(), v.label()) {

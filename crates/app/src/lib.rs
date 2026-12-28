@@ -80,6 +80,7 @@ mod touch;
 mod ui;
 mod view;
 mod view_aids;
+mod view_selector;
 mod weld_ui;
 
 use bevy::prelude::*;

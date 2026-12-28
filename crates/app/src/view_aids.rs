@@ -204,7 +204,7 @@ pub fn floor_grid(mut g: Gizmos<FloorGrid>, mut axes: Gizmos<FloorAxes>, vi: Res
 }
 
 /// The six faces: outward normal, the way along the label, the view.
-const FACES: [(Vec3, Vec3, &str, StdView); 6] = [
+pub const FACES: [(Vec3, Vec3, &str, StdView); 6] = [
     (Vec3::Z, Vec3::X, "FRONT", StdView::Front),
     (Vec3::NEG_Z, Vec3::NEG_X, "BACK", StdView::Back),
     (Vec3::X, Vec3::NEG_Z, "RIGHT", StdView::Right),
@@ -298,7 +298,7 @@ pub fn view_cube(ctx: &egui::Context, vp: egui::Rect, vi: &ViewInfo, cad: &mut C
 }
 
 /// Is the point inside the convex polygon, whichever way round it goes?
-fn inside(poly: &[Pos2], q: Pos2) -> bool {
+pub fn inside(poly: &[Pos2], q: Pos2) -> bool {
     let mut sign = 0.0f32;
     for i in 0..poly.len() {
         let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);

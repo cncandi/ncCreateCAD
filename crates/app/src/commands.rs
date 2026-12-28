@@ -27,6 +27,8 @@ pub enum ViewRequest {
     /// The same, or from the other side if the view is there already.
     NormalToggle(Frame),
     Std(crate::camera::StdView),
+    /// From that side, upright: over an edge or a corner of the view cube.
+    From(bevy::math::Vec3),
     Fit,
     /// A place, and how much around it should be seen (mm).
     Spot(DVec3, f64),

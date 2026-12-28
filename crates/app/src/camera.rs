@@ -151,6 +151,11 @@ impl StdView {
     }
 }
 
+/// From that side (not straight up or down), the model upright.
+pub fn from_side(d: Vec3) -> Quat {
+    Transform::IDENTITY.looking_to(-d.normalize(), Vec3::Y).rotation
+}
+
 /// Rotation that looks straight at a plane (SolidWorks "Normal To").
 pub fn normal_to(normal: Vec3, up: Vec3) -> Quat {
     Transform::IDENTITY.looking_to(-normal, up).rotation

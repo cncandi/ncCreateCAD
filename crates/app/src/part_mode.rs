@@ -385,6 +385,11 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
                 cad.view_requests.push(ViewRequest::Std(v));
             }
         }
+        if keys.just_pressed(KeyCode::Space) {
+            let open = crate::view_selector::shown(&cad);
+            crate::view_selector::close(&mut cad);
+            cad.view_selector = !open;
+        }
         if keys.just_pressed(KeyCode::Digit8) {
             if let Some(f) = normal_to_target(&cad) {
                 cad.view_requests.push(ViewRequest::NormalToggle(f));
@@ -408,7 +413,9 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
         }
     }
     if keys.just_pressed(KeyCode::Space) {
-        cad.orientation_popup = !cad.orientation_popup;
+        let open = cad.orientation_popup || cad.view_selector;
+        crate::view_selector::close(&mut cad);
+        cad.orientation_popup = !open;
     }
     let assembly = cad.in_assembly();
     if keys.just_pressed(KeyCode::KeyS) && !assembly {
@@ -422,6 +429,10 @@ pub fn shortcuts(mut cad: ResMut<Cad>, keys: Res<ButtonInput<KeyCode>>, layout: 
         if let Some(c) = cad.last_command {
             commands::start_command(&mut cad, c);
         }
+    }
+    if keys.just_pressed(KeyCode::Escape) && (cad.orientation_popup || cad.view_selector) {
+        crate::view_selector::close(&mut cad);
+        return;
     }
     // An open assembly command sees to its own.
     // The 3D sketch: Esc ends a chain or picks Select; Exit Sketch closes it.
@@ -516,8 +527,12 @@ pub fn apply_view_requests(mut cad: ResMut<Cad>, layout: Res<UiLayout>, mut q: Q
                 let cs = cam.scale;
                 cam.animate_to(if cad.out.bbox.is_some() { target } else { t }, rot, scale.max(cs * 0.2).min(cs * 5.0));
             }
-            ViewRequest::Std(v) => {
-                let rot = v.rotation();
+            ViewRequest::Std(_) | ViewRequest::From(_) => {
+                let rot = match r {
+                    ViewRequest::Std(v) => v.rotation(),
+                    ViewRequest::From(d) => crate::camera::from_side(d),
+                    _ => continue,
+                };
                 let (t, s) = scene_fit(&cad, rot, layout.viewport.size()).unwrap_or((Vec3::ZERO, 0.25));
                 cam.animate_to(t, rot, s);
             }

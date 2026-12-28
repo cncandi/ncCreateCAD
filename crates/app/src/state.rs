@@ -625,6 +625,8 @@ pub struct Cad {
     pub reverse_wheel: bool,
     pub shortcut_bar: Option<Vec2>,
     pub orientation_popup: bool,
+    /// The View Selector without the Orientation window (Ctrl+Space).
+    pub view_selector: bool,
     pub context_menu: Option<(Vec2, Option<Sel>)>,
     /// The faces under the cursor where the right-click menu was opened,
     /// nearest first: Select Other lists them.
@@ -944,6 +946,7 @@ impl Default for Cad {
             reverse_wheel: crate::prefs::get().reverse_wheel,
             shortcut_bar: None,
             orientation_popup: false,
+            view_selector: false,
             context_menu: None,
             menu_faces: vec![],
             select_other: None,

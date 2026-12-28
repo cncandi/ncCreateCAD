@@ -40,6 +40,8 @@ pub struct Prefs {
     pub section_hatch: bool,
     /// A cube in the corner that shows and turns the view.
     pub view_cube: bool,
+    /// The Orientation window comes with the View Selector.
+    pub view_selector: bool,
     pub antialias: bool,
     pub edge_width: f32,
     pub sketch_width: f32,
@@ -119,6 +121,7 @@ pub const DEFAULT: Prefs = Prefs {
     section_rest: true,
     section_hatch: true,
     view_cube: false,
+    view_selector: true,
     antialias: true,
     edge_width: 1.4,
     sketch_width: 2.0,
