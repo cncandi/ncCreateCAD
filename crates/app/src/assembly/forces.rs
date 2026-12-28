@@ -27,7 +27,7 @@ impl Solid {
         if triangles.is_empty() {
             return None;
         }
-        let skin = Skin::new(Hull { face: vec![0; triangles.len()], triangles, edges: vec![] });
+        let skin = Skin::new(Hull { face: vec![0; triangles.len()], triangles, edges: vec![], up: vec![] });
         let size = (skin.hi - skin.lo).length();
         let step = size / 30.0;
         let mut points: Vec<DVec3> = vec![];

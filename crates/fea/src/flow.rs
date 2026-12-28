@@ -173,7 +173,7 @@ pub fn flow(shape: &Shape, how: &Flow, tell: &dyn Fn(&str, f64) -> bool) -> Resu
     let y = [DVec3::Z, DVec3::Y, DVec3::X].into_iter().find(|d| x.dot(*d).abs() < 1e-6).unwrap_or(y);
     let z = x.cross(y);
     let into = |p: DVec3| DVec3::new(p.dot(x), p.dot(y), p.dot(z));
-    let skin = Skin::new(Shape { triangles: shape.triangles.iter().map(|t| t.map(into)).collect(), face: shape.face.clone(), edges: vec![] });
+    let skin = Skin::new(Shape { triangles: shape.triangles.iter().map(|t| t.map(into)).collect(), face: shape.face.clone(), edges: vec![], up: vec![] });
     let size = skin.hi - skin.lo;
     let wide = size.y.max(size.z).max(size.x * 0.25);
     // Room around it, more behind than in front.

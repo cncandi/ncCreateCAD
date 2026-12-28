@@ -2248,6 +2248,75 @@ mod tests {
         assert!(ai.fails("cam", json!({ "fixtures": [{ "type": "Chuck" }] })).contains("does not go"));
     }
 
+    /// Studies as a user makes them, with the usual mesh, against what the
+    /// books say.
+    #[test]
+    fn simulation_against_the_books() {
+        let steel = json!({ "command": "set_appearance", "params": { "material": "Plain Carbon Steel" } });
+        let bx = |a: [f64; 3], b: [f64; 3], cut: bool| json!({ "command": "box", "params": { "corner": a, "size": b, "cut": cut } });
+        let cy = |base: [f64; 3], axis: &str, d: f64, h: f64, cut: bool| json!({ "command": "cylinder", "params": { "base": base, "axis": axis, "diameter": d, "height": h, "cut": cut } });
+        let run = |name: &str, parts: Vec<Value>, study: Value| -> Value {
+            let mut ai = Ai::new();
+            ai.ok("new_document", json!({ "kind": "part" }));
+            ai.ok("batch", json!({ "commands": parts.into_iter().chain([steel.clone()]).collect::<Vec<_>>() }));
+            let clock = std::time::Instant::now();
+            let mut v = ai.ok("simulate", study);
+            while !v["running"].is_null() {
+                assert!(clock.elapsed().as_secs() < 300, "{name}: {v}");
+                v = ai.ok("simulation_results", json!({}));
+            }
+            println!("== {name}, {:.1?}: {}\n   {} error {}", clock.elapsed(), v["result"], v["notes"][0], v["stress_error_percent"]);
+            v
+        };
+        let far = |v: &Value| v["result"].as_array().unwrap().iter().filter_map(|r| r.as_str()?.strip_prefix("It moves ")?.split(' ').next()?.parse::<f64>().ok()).next().unwrap();
+        // The highest of the places listed where `at` says.
+        let high = |v: &Value, at: &dyn Fn(f64, f64, f64) -> bool| v["highest_stress"].as_array().unwrap().iter().filter(|h| at(h["at"][0].as_f64().unwrap(), h["at"][1].as_f64().unwrap(), h["at"][2].as_f64().unwrap())).map(|h| h["von_mises_mpa"].as_f64().unwrap()).fold(0.0, f64::max);
+        let bad = std::cell::RefCell::new(vec![]);
+        let near = |what: &str, is: f64, book: f64, by: f64| {
+            let off = (is / book - 1.0) * 100.0;
+            println!("   {what}: {is:.5} against {book:.5} ({off:+.1} %)");
+            if off.abs() > by { bad.borrow_mut().push(format!("{what}: {is:.5} against {book:.5} ({off:+.1} %)")) }
+        };
+        let (e, nu, rho) = (210e3, 0.28, 7.8e-9);
+        let g = e / 2.0 / (1.0 + nu);
+        let fixed = |p: [f64; 3]| json!([{ "type": "fixed", "faces": [p] }]);
+        let force = |n: f64, d: &str, p: [f64; 3]| json!([{ "type": "force", "value": n, "direction": d, "faces": [p] }]);
+
+        let v = run("beam", vec![bx([0.0; 3], [100.0, 10.0, 10.0], false)], json!({ "kind": "static", "fixtures": fixed([0.0, 5.0, 5.0]), "loads": force(100.0, "-z", [100.0, 5.0, 5.0]) }));
+        near("beam bends", far(&v), 1e8 / (3.0 * e * 1e4 / 12.0) + 1.2 * 1e4 / (g * 100.0), 2.0);
+        let v = run("thin plate", vec![bx([0.0; 3], [100.0, 20.0, 1.0], false)], json!({ "kind": "static", "fixtures": fixed([0.0, 10.0, 0.5]), "loads": force(1.0, "-z", [100.0, 10.0, 0.5]) }));
+        near("thin plate bends", far(&v), 1e6 / (3.0 * e * 20.0 / 12.0), 5.0);
+        let v = run("square tube", vec![bx([0.0; 3], [300.0, 40.0, 40.0], false), bx([-1.0, 3.0, 3.0], [302.0, 34.0, 34.0], true)], json!({ "kind": "static", "fixtures": fixed([0.0, 1.0, 20.0]), "loads": force(1000.0, "-z", [300.0, 1.0, 20.0]) }));
+        let i = (40f64.powi(4) - 34f64.powi(4)) / 12.0;
+        near("square tube bends", far(&v), 2.7e10 / (3.0 * e * i) + 1000.0 * 300.0 / (g * 0.436 * 444.0), 4.0);
+        // Three times at a hole (Heywood, for a plate so wide).
+        let v = run("plate with a hole", vec![bx([0.0, -25.0, 0.0], [160.0, 50.0, 5.0], false), cy([80.0, 0.0, -1.0], "z", 10.0, 7.0, true)], json!({ "kind": "static", "fixtures": fixed([0.0, 0.0, 2.5]), "loads": force(2500.0, "x", [160.0, 0.0, 2.5]) }));
+        near("beside the hole", high(&v, &|x, _, _| (x - 80.0).abs() < 8.0), 10.0 * (2.0 + 0.8f64.powi(3)) / 0.8, 4.0);
+        // A round shaft with a shoulder, pulled (Peterson).
+        let v = run("shoulder", vec![cy([0.0; 3], "x", 30.0, 50.0, false), cy([50.0, 0.0, 0.0], "x", 20.0, 60.0, false), json!({ "command": "fillet", "params": { "edges": [[50.0, 10.0, 0.0]], "radius": 4 } })], json!({ "kind": "static", "fixtures": fixed([0.0, 0.0, 0.0]), "loads": force(31416.0, "x", [110.0, 0.0, 0.0]) }));
+        near("shoulder", high(&v, &|x, _, _| (45.0..65.0).contains(&x)), 155.5, 4.0);
+        // Twisted: 16 T / pi d3, and how far its rim goes.
+        let v = run("shaft", vec![cy([0.0; 3], "x", 16.0, 80.0, false)], json!({ "kind": "static", "fixtures": fixed([0.0, 0.0, 0.0]), "loads": [{ "type": "torque", "value": 20, "faces": [[60.0, 8.0, 0.0]] }] }));
+        // (On its round side: half of it is taken up on the way.)
+        near("shaft", v["highest_stress"][0]["von_mises_mpa"].as_f64().unwrap(), 3f64.sqrt() * 16.0 * 20e3 / (std::f64::consts::PI * 4096.0), 6.0);
+        near("shaft turns", far(&v), 20e3 * 80.0 / 2.0 / (g * std::f64::consts::PI * 4096.0 / 2.0) * 8.0, 4.0);
+        // A thick pipe under pressure (Lame), its ends free.
+        let v = run("pipe", vec![cy([0.0; 3], "x", 40.0, 60.0, false), cy([-1.0, 0.0, 0.0], "x", 20.0, 62.0, true)], json!({ "kind": "static", "fixtures": [{ "type": "roller", "faces": [[0.0, 15.0, 0.0]] }, { "type": "cylinder", "radial": false, "around": true, "faces": [[30.0, 20.0, 0.0]] }], "loads": [{ "type": "pressure", "value": 50, "faces": [[30.0, 10.0, 0.0]] }] }));
+        let (h, r) = (50.0 * 100.0 / 300.0 * 5.0, -50.0);
+        near("pipe", v["highest_stress"][0]["von_mises_mpa"].as_f64().unwrap(), ((h - r) * (h - r) / 2.0 + h * h / 2.0 + r * r / 2.0f64).sqrt(), 4.0);
+        // Its own weight, lying.
+        let v = run("weight", vec![bx([0.0; 3], [200.0, 20.0, 5.0], false)], json!({ "kind": "static", "fixtures": fixed([0.0, 10.0, 2.5]), "loads": [{ "type": "gravity", "value": 1, "direction": "-z" }] }));
+        near("weight", far(&v), rho * 9806.65 * 100.0 * 1.6e9 / (8.0 * e * 20.0 * 125.0 / 12.0), 4.0);
+        let v = run("rings", vec![bx([0.0; 3], [100.0, 10.0, 5.0], false)], json!({ "kind": "frequency", "modes": 3, "fixtures": fixed([0.0, 5.0, 2.5]) }));
+        near("rings", v["frequencies_hz"][0].as_f64().unwrap(), 1.8751f64.powi(2) / std::f64::consts::TAU / 1e4 * (e * 25.0 / 12.0 / rho).sqrt(), 2.0);
+        let v = run("column", vec![bx([0.0; 3], [200.0, 10.0, 10.0], false)], json!({ "kind": "buckling", "modes": 2, "fixtures": fixed([0.0, 5.0, 5.0]), "loads": force(1000.0, "-x", [200.0, 5.0, 5.0]) }));
+        near("column", v["load_factors"][0].as_f64().unwrap(), std::f64::consts::PI.powi(2) * e * 1e4 / 12.0 / 1.6e5 / 1000.0, 2.0);
+        let v = run("heat", vec![bx([0.0; 3], [100.0, 10.0, 10.0], false)], json!({ "kind": "thermal", "loads": [{ "type": "temperature", "value": 100, "faces": [[0.0, 5.0, 5.0]] }, { "type": "temperature", "value": 0, "faces": [[100.0, 5.0, 5.0]] }] }));
+        let w = v["result"][1].as_str().unwrap().split_whitespace().filter_map(|x| x.parse::<f64>().ok()).next().unwrap();
+        near("heat", w, 43.0 * 100.0 * 1e-4 / 0.1, 1.0);
+        assert!(bad.borrow().is_empty(), "{:#?}", bad.borrow());
+    }
+
     /// The same bracket falls, stands in the wind and gets lighter.
     #[test]
     fn simulation_of_a_fall_wind_and_less_material() {

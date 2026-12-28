@@ -278,17 +278,17 @@ fn integrate(f: &Fac) -> Sum {
                     }
                 }
             }
-            for w in cut.windows(2) {
+            let along = |lo: f64, hi: f64| {
                 let mut on: [(f64, DVec2); 8] = [(0.0, DVec2::ZERO); 8];
                 let (mut n, mut off, mut goes) = (0, 0.0f64, 0.0);
                 // (On the plain round ones the pieces are short.)
                 for &(x, g) in if r.pts.len() > 500 { &GAUSS3[..] } else if matches!(s, Surf::Sheet(_)) { rule(kk) } else { &GAUSS5 } {
-                    let x = w[0] + (w[1] - w[0]) * x;
+                    let x = lo + (hi - lo) * x;
                     let tt = a.t + (t1 - a.t) * x;
                     let e = c.e.c.eval(tt);
                     let q = s.uv_near(e[0], a.q + o + d * x);
                     let [p, su, sv] = s.eval(q.x, q.y);
-                    let way = e[1] * ((t1 - a.t) * (w[1] - w[0]));
+                    let way = e[1] * ((t1 - a.t) * (hi - lo));
                     let (aa, ab, bb) = (su.dot(su), su.dot(sv), sv.dot(sv));
                     let det = aa * bb - ab * ab;
                     if det <= 1e-24 * aa.max(bb).powi(2) {
@@ -301,18 +301,43 @@ fn integrate(f: &Fac) -> Sum {
                     on[n] = (g * k, q);
                     n += 1;
                 }
-                // An edge beside the surface, as other programs write them,
-                // goes along it by a little less than its own way, or more.
-                let mut by = 1.0;
-                if off > 1e-12 && goes != 0.0 {
-                    let [x, y] = [w[0], w[1]].map(|x| s.uv_near(c.e.c.p(a.t + (t1 - a.t) * x), a.q + o + d * x));
-                    let real = if swap { y.y - x.y } else { x.x - y.x };
-                    if (0.9..1.1).contains(&(real / goes)) {
-                        by = real / goes;
+                (on, n, off, goes)
+            };
+            let real = |lo: f64, hi: f64| {
+                let [x, y] = [lo, hi].map(|x| s.uv_near(c.e.c.p(a.t + (t1 - a.t) * x), a.q + o + d * x));
+                if swap { y.y - x.y } else { x.x - y.x }
+            };
+            let free = matches!((s, &c.e.c), (Surf::Sheet(_), crate::curve::Curve::Spline(_)));
+            for w in cut.windows(2) {
+                let mut todo = vec![(w[0], w[1], along(w[0], w[1]), 0)];
+                while let Some((lo, hi, (on, n, off, goes), deep)) = todo.pop() {
+                    // How far it goes between its ends is known: where the places
+                    // looked at come to something else they are too few, if
+                    // twice as many do better.
+                    let went = (free || off > 1e-12).then(|| real(lo, hi));
+                    if let (true, Some(went)) = (free && deep < 6, went) {
+                        let bad = (went - goes).abs();
+                        if bad > 1e-6 * (d.x.abs() + d.y.abs()) * (hi - lo) {
+                            let m = (lo + hi) * 0.5;
+                            let (x, y) = (along(lo, m), along(m, hi));
+                            if (real(lo, m) - x.3).abs() + (real(m, hi) - y.3).abs() < 0.3 * bad {
+                                todo.push((lo, m, x, deep + 1));
+                                todo.push((m, hi, y, deep + 1));
+                                continue;
+                            }
+                        }
                     }
-                }
-                for (k, q) in &on[..n] {
-                    add(&mut out, &across(s, kn, per, from, q.x, q.y, swap), k * by);
+                    // An edge beside the surface, as other programs write them,
+                    // goes along it by a little less than its own way, or more.
+                    let mut by = 1.0;
+                    if let Some(went) = went.filter(|_| off > 1e-12 && goes != 0.0)
+                        && (0.9..1.1).contains(&(went / goes))
+                    {
+                        by = went / goes;
+                    }
+                    for (k, q) in &on[..n] {
+                        add(&mut out, &across(s, kn, per, from, q.x, q.y, swap), k * by);
+                    }
                 }
             }
             // (Curves end a little beside their vertices: see `flat`.)

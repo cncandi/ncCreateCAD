@@ -48,6 +48,7 @@ For things that move, fall or are driven by motors use `motion_analysis` and `ru
 
 - **Factor of safety** is how many times the loads it takes before it yields. Below 1 it fails. Usual aims: 1.5 to 2 for loads that are well known, 3 or more when people depend on it or the loads are guessed.
 - **Stress at a sharp inside corner or at the edge of a fixed face** grows without end as the mesh gets finer: it is not real. Look at the next highest places, or give the corner its fillet.
+- **Static studies make the mesh finer by themselves** where holes and fillets bear the most, until the peak changes little (not with contact, bolts, or a mesh size you gave). Against textbook cases they come within about 4 %. `Away from fixtures and sharp inside corners` is the number to go by when the highest place is one of those.
 - **`stress_error_percent` above about 10:** run again with `"fineness": 2` and compare. When the highest stress changes by less than 5 %, the mesh is fine enough.
 - **Loads that come and go** break parts far below yield: add `"fatigue": "repeated"` (on and off) or `"reversed"` (a turning shaft, something that shakes) with the `finish` of the surface; the answer then has the life in cycles.
 - **Long and thin parts that are pushed:** run `buckling` too. **Parts near motors:** run `frequency`, and keep the first frequency at least 1.3 times above the motor's speed (rpm / 60).

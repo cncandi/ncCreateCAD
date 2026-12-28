@@ -19,7 +19,7 @@ pub mod sparse;
 
 pub use glam::DVec3;
 pub use contact::{Bolt, Touch};
-pub use mesh::{Fineness, Mesh, divide};
+pub use mesh::{Fineness, Mesh, Near, divide, divide_near};
 pub use model::{Answer, Frame, Hold, Load, Material, Model, mises, principal, steady};
 pub use flow::{Blown, Flow, flow};
 pub use fall::{Fall, Fallen, fall, speed_after, steps_for};

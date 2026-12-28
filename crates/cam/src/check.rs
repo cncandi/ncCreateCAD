@@ -323,10 +323,23 @@ impl Left {
                         if e > r2 {
                             continue;
                         }
-                        let v = if level { a.z + c.up(e.sqrt()) } else if l2 < 1e-18 { a.z.min(b.z) + c.up(e.sqrt()) } else {
+                        // The lowest is within for a round end.
+                        let v = if !level && l2 >= 1e-18 && !c.is_flat() {
+                            let along = q.dot(d) / l2;
+                            let w = ((r2 - (q - d * along).length_squared()).max(0.0) / l2).sqrt();
+                            let (mut s0, mut s1) = ((along - w).max(0.0), (along + w).min(1.0));
+                            let h = |t: f64| a.z + (b.z - a.z) * t + c.up((q - d * t).length().min(c.r));
+                            let (h0, h1) = (h(s0), h(s1));
+                            for _ in 0..14 {
+                                let (u, v) = (s0 + (s1 - s0) * 0.382, s0 + (s1 - s0) * 0.618);
+                                if h(u) < h(v) { s1 = v } else { s0 = u }
+                            }
+                            h((s0 + s1) / 2.0).min(h0).min(h1)
+                        } else if level { a.z + c.up(e.sqrt()) } else if l2 < 1e-18 { a.z.min(b.z) + c.up(e.sqrt()) } else {
                             // As low as it was while over it.
-                            let w = ((r2 - e) / l2).sqrt();
-                            let end = if b.z < a.z { (t + w).min(1.0) } else { (t - w).max(0.0) };
+                            let along = q.dot(d) / l2;
+                            let w = ((r2 - (q - d * along).length_squared()).max(0.0) / l2).sqrt();
+                            let end = if b.z < a.z { (along + w).clamp(0.0, 1.0) } else { (along - w).clamp(0.0, 1.0) };
                             [t, end, (t + end) / 2.0].iter().map(|t| a.z + (b.z - a.z) * t + c.up((q - d * *t).length().min(c.r))).fold(f64::MAX, f64::min)
                         } as f32;
                         if v < *h {

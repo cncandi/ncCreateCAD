@@ -637,3 +637,40 @@ fn a_segment_on_a_wall() {
     let (one, two, both) = (by(&e[..1]), by(&e[1..]), by(&e));
     assert!(one * two < 0.0 && (one + two - both).abs() < 0.05, "{one} and {two}, but {both}");
 }
+
+/// A hole in a free-form wall that comes in halves or quarters (its wall was
+/// put together of several bodies): the round over its rim takes off what it
+/// does where the hole is whole, and leaves no skin where the parts meet. (The
+/// fault this was written after shows only on the parts of a file.)
+#[test]
+fn a_hole_in_parts() {
+    let ring = |z: f64| -> Vec<Edge> {
+        let at: Vec<DVec3> = (0..24).map(|i| { let a = 2.0 * PI * i as f64 / 24.0; DVec3::new(a.cos() * (14.0 + z * z * 0.02), a.sin() * (9.0 + z * 0.1), z) }).collect();
+        vec![Edge::bspline(&at, BSplineEnd::Periodic).unwrap()]
+    };
+    let k = Solid::loft([0.0, 4.0, 8.0, 12.0, 16.0].map(ring).iter().map(|r| r.iter()), false).unwrap();
+    let way = DVec3::new(0.3, 1.0, 0.1).normalize();
+    let o = DVec3::new(0.0, 0.0, 8.0);
+    let hole = Solid::cylinder(0.8, way * 40.0).translate(o);
+    let k = Solid::from(boolean::combine(k.body(), hole.body(), boolean::Op::Cut).unwrap().body);
+    let rim = |e: &Edge| { let p = self::mid(e) - o; let l = (p - way * p.dot(way)).length(); (l - 0.8).abs() < 1e-4 && p.dot(way) > 5.0 };
+    let by = |s: &Solid| {
+        let e: Vec<Edge> = s.iter_edge().filter(|e| rim(e) && e.length() < 6.0).map(|e| e.share()).collect();
+        let m = s.fillet_edges(1.0, &e).unwrap();
+        (e.len(), s.volume() - m.volume(), m.area() - s.area(), m.iter_face().count() as i32 - s.iter_face().count() as i32)
+    };
+    let whole = by(&k);
+    let up = way.cross(DVec3::X).normalize();
+    for planes in [vec![up], vec![up, way.cross(up)]] {
+        let mut parts = vec![k.body().clone()];
+        for n in &planes {
+            let half = |n: DVec3| Solid::half_space(o, n);
+            parts = parts.iter().flat_map(|p| [*n, -*n].map(|n| boolean::combine(p, half(n).body(), boolean::Op::Common).unwrap().body)).collect();
+        }
+        let s = parts.into_iter().reduce(|a, b| boolean::combine(&a, &b, boolean::Op::Join).unwrap().body).unwrap();
+        let s = Solid::from(s);
+        let now = by(&s);
+        assert!(now.0 >= 2 * planes.len(), "{now:?}");
+        assert!((now.1 - whole.1).abs() < 2e-3 && (now.2 - whole.2).abs() < 2e-3, "{now:?}, but whole {whole:?}");
+    }
+}

@@ -210,6 +210,15 @@ impl Sight {
     }
 }
 
+/// The lowest place of the part that the end of a tool meets.
+fn reached(job: &Job, op: &mendy_document::cam::Op, x: [f64; 2]) -> Option<f64> {
+    let roll = job.roll?;
+    let r = job.cam.tool(op.tool).map_or(1.0, |t| t.diameter / 2.0);
+    let c = crate::shape::Cutter::flat(r * 0.8);
+    let (n, m) = (80, 90);
+    crate::many(m, |k| (0..=n).filter_map(|i| job.part.drop(glam::DVec2::new(x[0] + (x[1] - x[0]) * i as f64 / n as f64, roll.turn() * (k as f64 / m as f64 - 0.5)), &c)).fold(f64::MAX, f64::min)).into_iter().min_by(f64::total_cmp).filter(|z| *z < f64::MAX)
+}
+
 /// The height at which an operation has to be true to size: a circle there is
 /// laid out as long as it is. Above it the tool then leaves a little on the
 /// walls, for it does not turn with them; below it would cut into them.
@@ -227,8 +236,9 @@ pub fn floor_of(job: &Job, i: usize) -> f64 {
     let lines = s.lines.iter().flatten().map(|p| p.z - deep);
     let mut least = floors.chain(lines).map(low).fold(f64::MAX, f64::min);
     if least == f64::MAX {
-        // What of the part looks up: not deeper than its lowest place there.
-        least = if s.faces.empty() { let (_, hi) = job.block.part; low(op.depth.map_or(job.part.tris.iter().flatten().map(|p| p.z).fold(f64::MAX, f64::min), |d| hi.z - d)) } else {
+        // What of the part looks up: not deeper than its lowest place there,
+        // and only where the tool gets to.
+        least = if s.faces.empty() { let (lo, hi) = job.block.part; low(op.depth.map_or_else(|| if op.kind == OpKind::Face { hi.z } else { reached(job, op, [lo.x, hi.x]).unwrap_or(hi.z) }, |d| hi.z - d)) } else {
             let r = s.faces.rim();
             low(job.part.tris.iter().flatten().filter(|p| r.has(p.truncate())).map(|p| p.z).fold(f64::MAX, f64::min) - deep)
         };

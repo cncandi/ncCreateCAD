@@ -36,3 +36,14 @@ fn check(name: &str, s: Shape, size: f64, volume: f64, areas: &[f64], near: f64)
 #[test] fn a_plate_with_a_hole() {
     check("quarter", quarter(50., 5., 4., 24), 6., (2500. - PI * 25. / 4.) * 4., &[180., 200., 180., 200., 2500. - PI * 25. / 4., 2500. - PI * 25. / 4., PI * 2.5 * 4.], 2e-3);
 }
+
+/// What is flat stays flat: no piece is missing at an edge.
+#[test] fn a_thin_plate_is_whole() {
+    for (l, b, h) in [(100., 20., 1.), (60., 40., 2.), (30., 30., 0.5), (80., 15., 1.5)] {
+        for fine in [0.7, 1.0, 1.6] {
+            let how = Fineness::usual(l * b * h, 2. * (l * b + l * h + b * h), fine);
+            let m = divide(block(v(0., 0., 0.), v(l, b, h)), how, 400_000, &|| false).unwrap();
+            assert!((m.volume() / (l * b * h) - 1.).abs() < 1e-9, "{l} {b} {h} {fine}: {}", m.volume());
+        }
+    }
+}

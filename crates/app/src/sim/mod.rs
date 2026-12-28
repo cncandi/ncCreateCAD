@@ -4,6 +4,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ai;
 mod more;
+mod nearer;
 mod show;
 mod ui;
 
@@ -108,6 +109,9 @@ impl Found {
 /// What a study found.
 pub struct Outcome {
     pub meshes: Arc<Vec<(usize, Mesh)>>,
+    /// As they were before they were made finer where it matters: what the
+    /// next study of this model begins with.
+    base: Arc<Vec<(usize, Mesh)>>,
     /// By body: how its material behaves.
     pub mats: Vec<Mechanics>,
     /// How thick each body is, as a round bar.
@@ -477,6 +481,7 @@ fn shape(cad: &Cad, body: usize) -> Shape {
         if o.faces.get(*f).is_some_and(|x| x.solid == body) {
             s.triangles.push([p(t[0]), p(t[1]), p(t[2])]);
             s.face.push(*f as u32);
+            s.up.push([t[0], t[1], t[2]].map(|i| DVec3::from(o.mesh.normals[i as usize].map(f64::from)).normalize_or_zero()));
         }
     }
     let mut beside: Vec<Vec<u32>> = vec![vec![]; o.edges.len()];
@@ -603,8 +608,8 @@ fn poll(cad: &mut Cad) {
     let j = cad.sim.job.take().unwrap();
     match got {
         Ok(o) => {
-            if !o.meshes.is_empty() {
-                cad.sim.mesh = Some((j.key.clone(), o.meshes.clone()));
+            if !o.base.is_empty() {
+                cad.sim.mesh = Some((j.key.clone(), o.base.clone()));
             }
             let field = match (&o.found, j.only_mesh) {
                 (Found::Mesh, _) | (_, true) => Field::Mesh,
@@ -632,17 +637,17 @@ fn answer(mut a: Ask, tell: &dyn Fn(&str, f64) -> bool) -> Result<Outcome, Strin
     let begin = bevy::platform::time::Instant::now();
     if more::meshless(a.study.kind) && !a.only_mesh {
         let (found, says, notes) = more::air(&a, tell)?;
-        return Ok(Outcome { meshes: Arc::new(vec![]), mats: a.mats, thick: vec![], found, says, notes, seconds: begin.elapsed().as_secs_f64(), study: a.study });
+        return Ok(Outcome { meshes: Arc::new(vec![]), base: Arc::new(vec![]), mats: a.mats, thick: vec![], found, says, notes, seconds: begin.elapsed().as_secs_f64(), study: a.study });
     }
+    let volume_of = |s: &Shape| s.triangles.iter().map(|t| t[0].dot(t[1].cross(t[2])) / 6.0).sum::<f64>();
     let mut coarser = false;
     let meshes = match a.mesh.take() {
         Some(m) => m,
         None => {
             let n = a.shapes.len();
-            let volume_of = |s: &Shape| s.triangles.iter().map(|t| t[0].dot(t[1].cross(t[2])) / 6.0).sum::<f64>();
             let whole: f64 = a.shapes.iter().map(|s| volume_of(&s.1)).sum();
             let mut out = vec![];
-            for (i, (b, s)) in std::mem::take(&mut a.shapes).into_iter().enumerate() {
+            for (i, (b, s)) in a.shapes.iter().cloned().enumerate() {
                 let name = &a.names[i];
                 if tell(&if n > 1 { format!("Meshing {name}") } else { "Meshing".into() }, i as f64 / n as f64) {
                     return Err("Stopped.".into());
@@ -687,12 +692,15 @@ fn answer(mut a: Ask, tell: &dyn Fn(&str, f64) -> bool) -> Result<Outcome, Strin
     if coarser {
         notes.push("The part is thin or has much detail: the mesh is coarser than usual, so the stress is less exact.".into());
     }
+    let mut meshes = meshes;
+    let base = meshes.clone();
     let thick: Vec<f64> = meshes.iter().map(|(_, m)| {
         let area: f64 = m.skin.iter().map(|s| { let p = [s[0], s[1], s[2]].map(|i| m.nodes[i as usize]); (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 }).sum();
         4.0 * m.volume() / area.max(1e-12)
     }).collect();
-    let done = |found, says, notes| Ok(Outcome {
-        thick: thick.clone(), meshes: meshes.clone(), mats: a.mats.clone(), found, says, notes, seconds: begin.elapsed().as_secs_f64(), study: a.study.clone() });
+    let finish = |meshes: &Arc<Vec<(usize, Mesh)>>, found, says, notes| Ok(Outcome {
+        thick: thick.clone(), meshes: meshes.clone(), base: base.clone(), mats: a.mats.clone(), found, says, notes, seconds: begin.elapsed().as_secs_f64(), study: a.study.clone() });
+    let done = |found, says, notes| finish(&base, found, says, notes);
     if a.only_mesh {
         return done(Found::Mesh, vec![format!("{tets} elements, {nodes} nodes")], notes);
     }
@@ -778,8 +786,71 @@ fn answer(mut a: Ask, tell: &dyn Fn(&str, f64) -> bool) -> Result<Outcome, Strin
             if m.loads.is_empty() && m.bolts.is_empty() && !m.holds.iter().any(|h| h.to.iter().flatten().any(|x| *x != 0.0)) {
                 return Err("Add a load first.".into());
             }
-            let r = mendy_fea::steady(&m, tell)?;
+            let mut r = mendy_fea::steady(&m, tell)?;
+            // Finer where round faces bear the most, until that changes little.
+            let small = if cfg!(target_arch = "wasm32") { 12_000 } else { 60_000 };
+            if a.how.is_none() && !coarser && m.touches.is_empty() && m.bolts.is_empty() && tets < small {
+                let share = |b: usize, s: &[f64; 6]| { let (most, is) = limit(&a.mats[b], s); is / most.max(1e-9) };
+                let (first, mut near) = nearer::hot(&m, &r, &share);
+                let (mut was, mut all, mut times) = (first, vec![vec![]; meshes.len()], 0);
+                while times < 3 && near.iter().any(|n| !n.is_empty()) {
+                    tell("Finer where the stress is high", times as f64 / 3.0);
+                    let mut new = (*meshes).clone();
+                    let mut went = Ok(());
+                    for (i, (b, s)) in a.shapes.iter().enumerate() {
+                        if near[i].is_empty() {
+                            continue;
+                        }
+                        all[i].append(&mut near[i]);
+                        let area: f64 = s.triangles.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum();
+                        let how = Fineness::usual(volume_of(s), area, a.study.fine);
+                        match mendy_fea::divide_near(s.clone(), how, &all[i], small * 3, &|| tell("Finer where the stress is high", times as f64 / 3.0)) {
+                            Ok(m) => new[i] = (*b, m),
+                            Err(e) => went = Err(e),
+                        }
+                    }
+                    let next = went.and_then(|_| {
+                        let mut n = Model { bodies: new.iter().zip(&mats).map(|((_, x), k)| (x.clone(), Some(*k))).collect(), ..Default::default() };
+                        if a.study.touching == Touching::Bonded && new.len() > 1 {
+                            let size = n.bodies.iter().flat_map(|b| &b.0.nodes).fold((DVec3::MAX, DVec3::MIN), |s, p| (s.0.min(*p), s.1.max(*p)));
+                            n.bond((size.1 - size.0).length() * 1e-4);
+                        }
+                        for (i, f, axis) in a.items.iter().filter(|i| !i.0.what.keeps()) {
+                            put(&mut n, &i.what, f, *axis)?;
+                        }
+                        let r = mendy_fea::steady(&n, tell)?;
+                        Ok((n, r))
+                    });
+                    match next {
+                        Err(e) if e == "Stopped." => return Err(e),
+                        // (What there is already will do.)
+                        Err(_) => break,
+                        Ok((n, x)) => (m, r) = (n, x),
+                    }
+                    meshes = Arc::new(new);
+                    times += 1;
+                    let (now, more) = nearer::hot(&m, &r, &share);
+                    let still = (now / was - 1.0).abs() < 0.025;
+                    (was, near) = (now, more);
+                    if still {
+                        break;
+                    }
+                }
+                if times > 0 {
+                    let (nodes, tets) = meshes.iter().fold((0, 0), |s, m| (s.0 + m.1.nodes.len(), s.1 + m.1.tets.len()));
+                    notes[0] = format!("Mesh: {tets} elements, {nodes} nodes, made finer where round faces bear the most");
+                }
+            }
             let mut says = verdict(&r, &a, &meshes);
+            // The highest place may be one that no mesh has a number for.
+            let never = nearer::endless(&m);
+            let mut high: Vec<(f64, usize, usize)> = r.stress.iter().enumerate().flat_map(|(b, s)| s.iter().enumerate().map(move |(i, s)| (mendy_fea::mises(s), b, i))).collect();
+            high.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let sure = |x: &&(f64, usize, usize)| !nearer::beside(&never[x.1], meshes[x.1].1.nodes[x.2]);
+            if let (Some(top), Some(next)) = (high.first(), high.iter().find(sure)) && next.0 < 0.97 * top.0 {
+                says.push(format!("Away from fixtures and sharp inside corners: {} MPa", num(next.0)));
+                notes.push("The highest stress is at a fixture or a sharp inside corner. There it grows the finer the mesh is, and is no true number: go by the places away from it, or give the corner its fillet.".into());
+            }
             if let Some(f) = a.study.fatigue {
                 let least = r.stress.iter().enumerate().flat_map(|(b, s)| s.iter().map(|s| life(&a.mats[b], s, f, thick[b])).collect::<Vec<_>>()).fold(ENDLESS, f64::min);
                 let loads = if f.reversed { "Loads that go to and fro" } else { "Loads that come and go" };
@@ -806,7 +877,7 @@ fn answer(mut a: Ask, tell: &dyn Fn(&str, f64) -> bool) -> Result<Outcome, Strin
             if r.error > 0.1 {
                 notes.push(format!("The stress differs by about {} % from element to element: make the mesh finer.", (r.error * 100.0).round()));
             }
-            done(Found::Static(r), says, notes)
+            finish(&meshes, Found::Static(r), says, notes)
         }
     }
 }

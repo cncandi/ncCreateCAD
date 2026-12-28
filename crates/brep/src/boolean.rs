@@ -832,6 +832,19 @@ fn broken_or_not(a: &Body, b: &Body, tol: f64, only: Option<&[usize]>, more: &[E
                     }));
                 }
             }
+            if p.is_empty() {
+                // (They may lie on each other in one small corner only, between
+                // the points they share.)
+                let v: Vec<DVec3> = shared(*at).iter().map(|v| w.pool.v[*v].p).collect();
+                let on = |q: DVec3| f.s.normal_at(q).cross(g.s.normal_at(q)).length() < 1e-3 && [f, g].iter().all(|f| { let p = f.s.foot(q); p.distance(q) < tol && f.trim().has(f, p, tol) == Side::In });
+                // (Not three on one line, along which they may as well cross.)
+                let wide = |t: &[usize; 3]| { let (x, y) = (v[t[1]] - v[t[0]], v[t[2]] - v[t[0]]); x.cross(y).length() > 20.0 * tol * x.length().max(y.length()) };
+                if (3..=8).contains(&v.len()) {
+                    let n = v.len();
+                    let three = (0..n).flat_map(|i| (i + 1..n).flat_map(move |j| (j + 1..n).map(move |k| [i, j, k])));
+                    p.extend(three.filter(wide).map(|t| f.s.foot((v[t[0]] + v[t[1]] + v[t[2]]) / 3.0)).filter(|q| on(*q)).take(4));
+                }
+            }
             if p.len() > 12 {
                 let k = p.len() / 12 + 1;
                 p = p.into_iter().step_by(k).collect();

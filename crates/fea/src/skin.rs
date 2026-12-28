@@ -10,6 +10,9 @@ pub struct Shape {
     pub face: Vec<u32>,
     /// Each edge as a line of points, and the faces beside it.
     pub edges: Vec<(Vec<DVec3>, Vec<u32>)>,
+    /// The way out of the true surface at the corners of each triangle; empty:
+    /// it is as flat as the triangles are.
+    pub up: Vec<[DVec3; 3]>,
 }
 
 struct Node {
@@ -187,6 +190,24 @@ impl Skin {
             }
         }
         best.1
+    }
+
+    /// From a place on a triangle to the round surface it stands for (Phong's
+    /// way, by half: true for a circle).
+    pub fn lift(&self, p: DVec3, t: u32) -> DVec3 {
+        let Some(up) = self.shape.up.get(t as usize) else { return p };
+        let v = self.shape.triangles[t as usize];
+        let full = (v[1] - v[0]).cross(v[2] - v[0]);
+        let l2 = full.length_squared();
+        if l2 <= 0.0 {
+            return p;
+        }
+        let u = (v[2] - v[1]).cross(p - v[1]).dot(full) / l2;
+        let w = (v[0] - v[2]).cross(p - v[2]).dot(full) / l2;
+        let n = full / l2.sqrt();
+        let much = [u, w, 1.0 - u - w];
+        // (At the tip of a cone there is no way out.)
+        p + (0..3).filter(|i| up[*i].dot(n).abs() > 0.7).map(|i| up[i] * ((v[i] - p).dot(up[i]) * much[i].clamp(0.0, 1.0))).sum::<DVec3>() / 2.0
     }
 
     pub fn normal(&self, t: u32) -> DVec3 {

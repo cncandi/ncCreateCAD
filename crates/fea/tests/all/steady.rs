@@ -61,6 +61,31 @@ pub fn near(name: &str, a: f64, b: f64, by: f64) {
     near("peak", a.stress[0].iter().map(|s| principal(s)[0]).fold(0., f64::max), 100. * (2. + (1. - d).powi(3)) / (1. - d), 0.05);
 }
 
+/// The finer the mesh is at the hole, the less the peak changes, however
+/// coarse the triangles are that the hole is shown with.
+#[test] fn finer_at_a_hole() {
+    let r = 10.;
+    for n in [6, 12, 48] {
+        let mut s = quarter(100., r, 5., n);
+        s.up = s.triangles.iter().zip(&s.face).map(|(t, f)| {
+            let up = (t[1] - t[0]).cross(t[2] - t[0]).normalize();
+            t.map(|p| if *f == 6 { v(-p.x, -p.y, 0.).normalize() } else { up })
+        }).collect();
+        let peak = |deep: i32| {
+            let near: Vec<Near> = (0..deep).map(|k| 14. * 0.5f64.powi(k)).map(|l| Near { at: v(0., r, 2.5), reach: l, size: l / 2. }).collect();
+            let m = divide_near(s.clone(), Fineness { size: 14., least: 14. / 12., off: 0.12 }, &near, 400_000, &|| false).unwrap();
+            for (s, _) in m.skin.iter().zip(&m.face).filter(|x| *x.1 == 6) {
+                s.iter().map(|i| m.nodes[*i as usize]).for_each(|p| assert!((p.x.hypot(p.y) - r).abs() < 0.002, "{n} {deep}: {p}"));
+            }
+            let a = ask("hole", &model(m, vec![roller(&[0, 2, 4])], vec![Load::Force(vec![(0, 1)], v(100. * 100. * 5., 0., 0.))]));
+            a.stress[0].iter().map(|s| principal(s)[0]).fold(0., f64::max)
+        };
+        // (Five in a hundred more than for a long thin plate: it is square, and thick.)
+        near("three times finer", peak(3), 318., 0.015);
+        near("four times finer", peak(4), 318., 0.015);
+    }
+}
+
 #[test] fn a_thick_pipe_under_pressure() {
     let (r, o, p) = (10., 20., 50.);
     let m = model(meshed(pipe(15., o, r, 96), 5.), vec![roller(&[0, 1]), Hold { faces: vec![(0, 2)], frame: Frame::Axis(v(0., 0., 0.), v(1., 0., 0.)), to: [None, Some(0.), None] }], vec![Load::Pressure(vec![(0, 3)], p)]);

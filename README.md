@@ -168,6 +168,8 @@ Freeform pushes a face at points and leaves its edges where they are. A sheet me
 body that is mirrored joins its mirror image in the flat pattern only where their
 first panels meet. A part for the forming tool must have one body that can be made
 thicker by the sheet, so round its edges. Scale is the same in all directions.
+A static simulation makes its mesh finer by itself where holes and fillets bear the
+most; against textbook cases stress comes within about 4 % and bending within 3 %.
 A simulation takes materials as springy: it tells when they yield, not what happens
 after. CAM checks only the fixtures that are given to it, as simple shapes, and
 takes hollows beneath the stock of a turned over setup as full; it does not know

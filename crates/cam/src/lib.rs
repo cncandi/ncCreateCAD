@@ -366,7 +366,9 @@ pub fn plan(job: &Job, tell: &(dyn Fn(usize, f64) -> bool + Sync)) -> Vec<(usize
                 let k = round::floor_of(job, i) / roll.r;
                 let at = wide.iter().position(|w| (w.0 - k).abs() < 1e-9).unwrap_or_else(|| { wide.push((k, job.stretched(k))); wide.len() - 1 });
                 let left = begun.map(|l| l.stretched(k));
-                one(&wide[at].1, i, op, from, (left.as_ref(), &rest::Cuts::default(), 0.0), &|f| tell(i, f)).map(|mut p| {
+                // Higher up its ways are further apart: as near there as told.
+                let near = Op { step_over: op.step_over * if op.kind == OpKind::Parallel && (op.angle.to_radians().sin().abs() > 0.99) { 1.0 } else { k }, ..op.clone() };
+                one(&wide[at].1, i, &near, from, (left.as_ref(), &rest::Cuts::default(), 0.0), &|f| tell(i, f)).map(|mut p| {
                     round::settle(job, op, &mut p.steps, k);
                     p
                 })

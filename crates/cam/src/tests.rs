@@ -1230,7 +1230,12 @@ fn a_ball_that_leans() {
     s.op(OpKind::Rough, t, Sight::default(), |o| (o.step_down, o.leave, o.leave_floor) = (1.0, 0.3, 0.3));
     s.op(OpKind::Parallel, ball, Sight::default(), |o| (o.step_over, o.lean, o.lean_off) = (0.7, 45.0, 15.0));
     let j = s.job();
-    let (p, _) = tried(&j, 0.15);
+    let (p, trial) = tried(&j, 0.15);
+    for (rotary, reversed) in [(Rotary::Ac, true), (Rotary::Bc, false)] {
+        let mut j = s.job();
+        j.cam.machine = Machine { rotary, reversed, pivot: [25.0, -10.0, -60.0], ..j.cam.machine.clone() };
+        as_the_program(&j, &p, &trial.left, &[Cutter::flat(4.0), Cutter::ball(3.0)], Post::LinuxCnc);
+    }
     let up: Vec<DVec3> = p[1].steps.iter().filter_map(|s| match s { Step::Go(Move { how: How::Lean(a), .. }) => Some(*a), _ => None }).collect();
     let most = up.iter().map(|a| a.z.acos().to_degrees()).fold(0.0, f64::max);
     assert!((30.0..45.1).contains(&most), "{most}");
@@ -1302,6 +1307,150 @@ fn leaning_walls() {
     // Without a wall, or one too flat, it says so.
     s.sights[1].walls.clear();
     assert!(plan(&s.job(), &|_, _| false)[1].1.as_ref().unwrap_err().contains("Select the leaning walls"));
+}
+
+/// Where a machine truly takes the tool by a program: its end and the way up of
+/// it, as the part sees them, each so far at most from the next.
+fn followed(text: &str, m: &Machine, roll: Option<round::Roll>, step: f64) -> Vec<(DVec3, DVec3)> {
+    let (mut at, mut a, mut c, mut code) = (DVec3::ZERO, 0f64, 0f64, 0.0);
+    let sign = if m.reversed { -1.0 } else { 1.0 };
+    let mut out = vec![];
+    let mut begun = false;
+    for l in text.lines().filter(|l| !l.starts_with(['(', '%', ';'])) {
+        let w: Vec<(char, f64)> = l.split_whitespace().filter_map(|w| Some((w.chars().next()?, w[1..].parse().ok()?))).collect();
+        assert!(!w.iter().any(|w| w.0 == 'G' && (81.0..=89.0).contains(&w.1)), "no cycles here: {l}");
+        if w.iter().any(|w| w.0 == 'G' && [28.0, 53.0, 91.0].contains(&w.1)) {
+            continue;
+        }
+        let get = |k: char| w.iter().find(|w| w.0 == k).map(|w| w.1);
+        code = w.iter().filter(|w| w.0 == 'G' && w.1 < 4.0).map(|w| w.1).next_back().unwrap_or(code);
+        let to = DVec3::new(get('X').unwrap_or(at.x), get('Y').unwrap_or(at.y), get('Z').unwrap_or(at.z));
+        let (a2, c2) = (get('A').or(get('B')).map_or(a, |v| v * sign), get('C').map_or(c, |v| v * sign));
+        let arc = (code >= 2.0 && (get('I').is_some() || get('J').is_some())).then(|| {
+            let mid = at.truncate() + DVec2::new(get('I').unwrap_or(0.0), get('J').unwrap_or(0.0));
+            let (p, q) = (at.truncate() - mid, to.truncate() - mid);
+            let mut turn = p.angle_to(q);
+            if code == 2.0 && turn > -1e-9 { turn -= std::f64::consts::TAU }
+            if code == 3.0 && turn < 1e-9 { turn += std::f64::consts::TAU }
+            (mid, p, turn, q.length() / p.length())
+        });
+        let far = arc.map_or(at.distance(to), |x| (x.2 * x.1.length()).abs()) + ((a2 - a).abs() + (c2 - c).abs()).to_radians() * 25.0;
+        let n = if begun { (far / step).ceil() as usize } else { 1 };
+        for i in 1..=n {
+            let t = i as f64 / n as f64;
+            let mut p = at.lerp(to, t);
+            if let Some((mid, r, turn, grow)) = arc {
+                p = (mid + DVec2::from_angle(turn * t).rotate(r) * (1.0 + (grow - 1.0) * t)).extend(p.z);
+            }
+            let (a, c) = ((a + (a2 - a) * t).to_radians(), (c + (c2 - c) * t).to_radians());
+            out.push(if let Some(r) = roll {
+                let back = DMat3::from_rotation_x(-a);
+                (back * DVec3::new(p.x, 0.0, p.z + r.zero), back * DVec3::Z)
+            } else {
+                let q = DVec3::from(m.pivot);
+                let lean = if m.rotary == Rotary::Bc { DMat3::from_rotation_y(a) } else { DMat3::from_rotation_x(a) };
+                let back = (lean * DMat3::from_rotation_z(c)).transpose();
+                (q + back * (p - q), back * DVec3::Z)
+            });
+        }
+        begun |= n > 0 && at != to;
+        (at, a, c) = (to, a2, c2);
+    }
+    out
+}
+
+/// The simulated stock against one worked out by itself from the program: at
+/// places all over it, how low any place of the tool cuts.
+fn as_the_program(j: &Job, p: &[Path], left: &check::Left, kinds: &[Cutter], post: Post) {
+    use rayon::prelude::*;
+    let mut cam = j.cam.clone();
+    cam.machine.post = post;
+    cam.machine.changer = false;
+    let mut poses: Vec<(DVec3, DVec3, usize)> = vec![];
+    for (i, p) in p.iter().enumerate() {
+        let one = Job { cam: cam.clone(), part: Shape::new(vec![]), block: j.block, sights: vec![], holds: vec![], before: None, cloud: Default::default(), setup: 0, roll: j.roll };
+        for f in post::write(&one, std::slice::from_ref(p), "check", None).unwrap() {
+            poses.extend(followed(&f.text, &cam.machine, j.roll, if cam.machine.rotary.table() { 0.2 } else { 0.08 }).into_iter().map(|(a, b)| (a, b, i)));
+        }
+    }
+    let check::Left::Mill { lo, cell, n, z, bottom, roll } = left else { panic!() };
+    let hi = j.block.hi.z;
+    let zero = roll.map_or(0.0, |r| r.zero);
+    let most = (z.len() / if cam.machine.rotary.table() { 800 } else { 2500 }).max(1) | 1;
+    let bad: Vec<(DVec2, f64, f64)> = (0..z.len()).into_par_iter().filter(|i| i.wrapping_mul(7919) % most == 0).filter_map(|i| {
+        let (x, y) = (i % n[0], i / n[0]);
+        if x < 2 || y < 2 || x + 2 >= n[0] || y + 2 >= n[1] || !z[i].is_finite() {
+            return None;
+        }
+        let q = *lo + DVec2::new(x as f64, y as f64) * *cell;
+        let (o, d) = roll.map_or((q.extend(0.0), DVec3::Z), |r| (DVec3::X * q.x, r.up(q.y)));
+        // (What it goes through under other material is not seen from above.)
+        let low = poses.iter().filter_map(|(tip, up, k)| tilt::span(&kinds[*k], *tip, *up, o, d)).fold(hi, |h, s| if h <= s.1 - zero + 0.02 { h.min(s.0 - zero) } else { h }).max(*bottom as f64);
+        // Right at a wall it may stand on either side of it.
+        let near = (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y))).map(|(x, y)| z[y * n[0] + x].max(*bottom) as f64).fold((f64::MAX, f64::MIN), |s, h| (s.0.min(h), s.1.max(h)));
+        (low < near.0 - 0.03 || low > near.1 + 0.03).then_some((q, low, z[i] as f64))
+    }).collect();
+    eprintln!("{} places of the tool, {} cells of {:.2} mm: {} are not as the program", poses.len(), z.len() / most, cell, bad.len());
+    assert!(bad.is_empty(), "{:?}", &bad[..bad.len().min(12)]);
+}
+
+/// What the simulation shows is what the program does: flat and ball ends,
+/// arcs, ramps, about a rotary axis, and with a table that tilts.
+#[test]
+fn the_stock_is_as_the_program_cuts() {
+    // Steep and flat places, all with a ball in long slanting moves too.
+    let mut s = Shop::new(dome());
+    let (t, ball) = (s.tool(ToolKind::EndMill, 8.0), s.tool(ToolKind::BallEnd, 6.0));
+    s.op(OpKind::Rough, t, Sight::default(), |o| (o.step_down, o.leave, o.entry) = (3.0, 0.3, Entry::Helix));
+    s.op(OpKind::Parallel, ball, Sight::default(), |o| o.step_over = 1.5);
+    let (j, p, trial) = s.run();
+    as_the_program(&j, &p, &trial.left, &[Cutter::flat(4.0), Cutter::ball(3.0)], Post::Grbl);
+    let mut left = check::Left::new(&j, 60_000);
+    let (a, b) = (DVec3::new(j.block.lo.x + 5.0, j.block.lo.y + 9.0, j.block.hi.z - 1.0), DVec3::new(j.block.lo.x + 25.0, j.block.lo.y + 14.0, j.block.hi.z - 16.0));
+    for (c, lathe) in [(Cutter::ball(3.0), None), (Cutter::of(&Tool { diameter: 8.0, corner: 1.5, kind: ToolKind::BullNose, ..Default::default() }), None)] {
+        let was = left.clone();
+        left.cut(a, b, &c, lathe);
+        let check::Left::Mill { lo, cell, n, z, .. } = &left else { panic!() };
+        for i in (0..z.len()).step_by(7).filter(|i| z[*i].is_finite()) {
+            let q = (*lo + DVec2::new((i % n[0]) as f64, (i / n[0]) as f64) * *cell).extend(0.0);
+            let low = (0..=4000).filter_map(|k| tilt::span(&c, a.lerp(b, k as f64 / 4000.0), DVec3::Z, q, DVec3::Z)).map(|s| s.0).fold(j.block.hi.z, f64::min);
+            assert!((low - z[i] as f64).abs() < 0.03, "{q} {low} {}", z[i]);
+        }
+        left = was;
+    }
+    // About an axis: a shape all round, and a face with a hole to its middle.
+    let mut s = Shop::rotary(shaft(|x, a| if (28.0..32.0).contains(&x) && a < 0.15 { 3.0 } else { 14.0 + 2.5 * (2.0 * a + x * 0.12).cos() }));
+    let (t, ball) = (s.tool(ToolKind::EndMill, 8.0), s.tool(ToolKind::BallEnd, 6.0));
+    s.op(OpKind::Face, t, Sight::default(), |o| o.step_down = 1.0);
+    s.op(OpKind::Rough, t, Sight::default(), |o| (o.step_down, o.leave, o.leave_floor) = (3.0, 0.3, 0.3));
+    s.op(OpKind::Parallel, ball, Sight::default(), |o| (o.step_over, o.angle) = (1.5, 90.0));
+    let j = s.laid(vec![Sight::default(); 3]);
+    let mut p: Vec<Path> = plan(&j, &|_, _| false).into_iter().map(|r| r.1.unwrap()).collect();
+    let trial = check::run(&j, &mut p, 160_000, &|_| false).unwrap();
+    as_the_program(&j, &p, &trial.left, &[Cutter::flat(4.0), Cutter::flat(4.0), Cutter::ball(3.0)], Post::LinuxCnc);
+}
+
+/// Faced about an axis: as round as its stepover says, whatever deep hole the
+/// part has.
+#[test]
+fn faced_round_with_a_deep_hole() {
+    let part = shaft(|x, a| if (28.0..32.0).contains(&x) && !(0.1..std::f64::consts::TAU - 0.1).contains(&a) { 2.0 } else { 20.0 });
+    let mut s = Shop::rotary(part);
+    let t = s.tool(ToolKind::EndMill, 8.0);
+    s.op(OpKind::Face, t, Sight::default(), |o| (o.step_down, o.step_over) = (1.0, 0.6));
+    s.op(OpKind::Rough, t, Sight::default(), |o| (o.step_down, o.leave, o.leave_floor, o.again) = (2.0, 0.0, 0.0, true));
+    let mut j = s.laid(vec![Sight::default(); 2]);
+    for only in [0, 1] {
+        for (i, o) in j.cam.setups[0].ops.iter_mut().enumerate() { o.suppressed = i != only }
+        let mut p: Vec<Path> = plan(&j, &|_, _| false).into_iter().map(|r| r.1.unwrap()).collect();
+        let trial = check::run(&j, &mut p, 160_000, &|_| false).unwrap();
+        let check::Left::Mill { cell, n, z, roll, .. } = &trial.left else { panic!() };
+        let zero = roll.unwrap().zero;
+        let top = (0..z.len()).filter(|i| (6.0..=50.0).contains(&((i % n[0]) as f64 * cell)) && i / n[0] > 3 && i / n[0] + 3 < n[1]).map(|i| z[i] as f64 + zero).fold(0.0, f64::max);
+        eprintln!("faced to {top}");
+        // 4.8 mm apart: flats with edges of 0.14 mm.
+        assert!((19.9..20.2).contains(&top), "{top}");
+    }
 }
 
 /// A slot with square ends; also as one operation with its mirror image.

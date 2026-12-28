@@ -67,6 +67,38 @@ impl Line {
         let (a, b) = (self.along[i - 1], self.along[i]);
         self.points[i - 1].lerp(self.points[i], ((s - a) / (b - a).max(1e-300)).clamp(0.0, 1.0))
     }
+
+    /// Which way it goes at one of its points: as the circle through that and
+    /// the two beside it. None: at an end, or where it has a corner.
+    fn way(&self, i: usize) -> Option<DVec3> {
+        let n = self.points.len();
+        let closed = self.ends[0] == self.ends[1] && n > 3;
+        let (a, b) = if i > 0 && i + 1 < n { (i - 1, i + 1) } else if closed { (n - 2, 1) } else { return None };
+        let (u, v) = (self.points[i] - self.points[a], self.points[b] - self.points[i]);
+        (u.normalize_or_zero().dot(v.normalize_or_zero()) > 0.7).then(|| (u / u.length_squared() + v / v.length_squared()).normalize_or_zero())
+    }
+
+    /// The same on the curve that the points are of.
+    fn round(&self, s: f64) -> DVec3 {
+        let i = self.along.partition_point(|x| *x <= s).clamp(1, self.along.len() - 1);
+        let (p, q) = (self.points[i - 1], self.points[i]);
+        let long = p.distance(q);
+        let t = ((s - self.along[i - 1]) / (self.along[i] - self.along[i - 1]).max(1e-300)).clamp(0.0, 1.0);
+        let c = (q - p) / long.max(1e-300);
+        let other = |w: DVec3| c * (2.0 * w.dot(c)) - w;
+        let (a, b) = match (self.way(i - 1), self.way(i)) {
+            (Some(a), Some(b)) => (a, b),
+            (Some(a), None) => (a, other(a)),
+            (None, Some(b)) => (other(b), b),
+            _ => return p.lerp(q, t),
+        };
+        if long <= 0.0 || a.dot(c) < 0.7 || b.dot(c) < 0.7 {
+            return p.lerp(q, t);
+        }
+        let (a, b) = (a * (2.0 * long / (1.0 + a.dot(c))), b * (2.0 * long / (1.0 + b.dot(c))));
+        let (t2, t3) = (t * t, t * t * t);
+        p * (2.0 * t3 - 3.0 * t2 + 1.0) + a * (t3 - 2.0 * t2 + t) + q * (3.0 * t2 - 2.0 * t3) + b * (t3 - t2)
+    }
 }
 
 /// A piece of an edge between two points that follow each other on it.
@@ -97,10 +129,25 @@ struct Work<'a> {
     fresh: Vec<u32>,
     hits: Vec<(f64, u32)>,
     most: usize,
+    near: &'a [Near],
+}
+
+/// Finer about a place: sides of `size` within `reach` of it, and longer ones
+/// by and by farther away.
+#[derive(Clone, Copy, Debug)]
+pub struct Near {
+    pub at: DVec3,
+    pub reach: f64,
+    pub size: f64,
 }
 
 /// Divide a solid. `most` tetrahedra or so at most.
 pub fn divide(shape: Shape, how: Fineness, most: usize, stop: &dyn Fn() -> bool) -> Result<Mesh, String> {
+    divide_near(shape, how, &[], most, stop)
+}
+
+/// The same, finer about some places.
+pub fn divide_near(shape: Shape, how: Fineness, near: &[Near], most: usize, stop: &dyn Fn() -> bool) -> Result<Mesh, String> {
     let skin = Skin::new(shape);
     if skin.shape.triangles.is_empty() {
         return Err("There is no solid to mesh.".into());
@@ -121,8 +168,19 @@ pub fn divide(shape: Shape, how: Fineness, most: usize, stop: &dyn Fn() -> bool)
         fresh: vec![],
         hits: vec![],
         most,
+        near,
     };
     w.edges();
+    // (What is halved is looked at again: it comes at the end.)
+    let mut i = 0;
+    while i < w.pieces.len() && !near.is_empty() {
+        let p = w.pieces[i];
+        let (a, b) = (w.d.points[p.a as usize], w.d.points[p.b as usize]);
+        if p.live && a.distance(b) > 1.4 * w.size((a + b) / 2.0) {
+            w.halve(i as u32);
+        }
+        i += 1;
+    }
     w.d.near = how.least * 0.6;
     w.seeds();
     w.refine(true, stop)?;
@@ -131,7 +189,20 @@ pub fn divide(shape: Shape, how: Fineness, most: usize, stop: &dyn Fn() -> bool)
 }
 
 impl Work<'_> {
+    /// How long sides may be here.
+    fn size(&self, p: DVec3) -> f64 {
+        self.near.iter().map(|n| n.size + 0.5 * (p.distance(n.at) - n.reach).max(0.0)).fold(self.how.size, f64::min)
+    }
+
+    /// The shortest that is tried for here: as much shorter as the sides are.
+    fn least(&self, p: DVec3) -> f64 {
+        if self.near.is_empty() { self.how.least } else { self.how.least * self.size(p) / self.how.size }
+    }
+
     fn add(&mut self, p: DVec3, on: On) -> Option<u32> {
+        if self.d.near > 0.0 {
+            self.d.near = self.least(p) * 0.6;
+        }
         let mut fresh = std::mem::take(&mut self.fresh);
         let i = self.d.insert(p, &mut fresh);
         for t in &fresh {
@@ -262,11 +333,11 @@ impl Work<'_> {
         let mut done = false;
         while let Some(i) = stack.pop() {
             let s = self.pieces[i as usize];
-            if !s.live || s.to - s.from < 2.0 * self.how.least {
-                continue;
-            }
             let at = (s.from + s.to) / 2.0;
             let p = self.lines[s.line as usize].at(at);
+            if !s.live || s.to - s.from < 2.0 * self.least(p) {
+                continue;
+            }
             let Some(id) = self.add(p, On::Edge(s.line, at)) else { continue };
             done = true;
             self.pieces[i as usize].live = false;
@@ -391,8 +462,8 @@ impl Work<'_> {
             let v = self.d.corners(t);
             let short = SIDES.iter().map(|(a, b)| v[*a].distance(v[*b])).fold(f64::MAX, f64::min);
             // (A regular one has 0.61 of its side.)
-            let big = r > 0.75 * self.how.size;
-            if !(big || r > 1.6 * short) || r < self.how.least || !self.skin.holds(c) {
+            let big = r > 0.75 * self.size(c);
+            if !(big || r > 1.6 * short) || r < self.least(c) || !self.skin.holds(c) {
                 continue;
             }
             if let Some(i) = self.crowded(c, |_| false) {
@@ -415,19 +486,20 @@ impl Work<'_> {
     fn mend_side(&mut self, s: [u32; 3], p: DVec3, tri: u32) {
         let v = s.map(|i| self.d.points[i as usize]);
         let r = p.distance(v[0]);
-        if r < self.how.least {
+        if r < self.least(p) {
             return;
         }
         let face = self.skin.shape.face[tri as usize];
         let short = v[0].distance(v[1]).min(v[1].distance(v[2])).min(v[2].distance(v[0]));
         let off = ring(v).map_or(f64::MAX, |(m, _)| m.distance(p));
         let strange = !s.iter().all(|i| self.belongs(*i, face));
-        if !(strange || r > 0.62 * self.how.size || off > self.how.off * 1.3 * r || r > 1.35 * short) {
+        let size = self.size(p);
+        if !(strange || r > 0.62 * size || off > self.how.off * 1.3 * r || r > 1.35 * short) {
             return;
         }
         if let Some(i) = self.crowded(p, |_| false) {
             // (Only narrow, beside an edge: good enough.)
-            if (strange || r > 0.62 * self.how.size || off > self.how.off * 1.3 * r) && self.halve(i) {
+            if (strange || r > 0.62 * size || off > self.how.off * 1.3 * r) && self.halve(i) {
                 return;
             }
             return;
@@ -447,7 +519,8 @@ impl Work<'_> {
             let v = whole.d.corners(t);
             let own = (v[0] + v[1] + v[2] + v[3]) / 4.0;
             let at = match whole.center(t) {
-                Some((c, r)) if r < (whole.skin.hi - whole.skin.lo).length() * 50.0 => c,
+                // (On the skin itself it tells nothing.)
+                Some((c, r)) if r < (whole.skin.hi - whole.skin.lo).length() * 50.0 && whole.skin.nearest(c, None, r * 1e-6).is_none() => c,
                 _ => own,
             };
             whole.skin.holds(at)
@@ -541,6 +614,7 @@ impl Work<'_> {
             number.iter().for_each(|(old, new)| b[*new as usize] = self.on[*old as usize]);
             b
         };
+        self.round_off(&mut nodes, &tets, &back);
         let corners = nodes.len();
         let mut middle: HashMap<(u32, u32), u32> = HashMap::default();
         let mut mid = |a: u32, b: u32| {
@@ -561,6 +635,38 @@ impl Work<'_> {
         mesh.turn_out();
         self.bend(&mut mesh, &back);
         Ok(mesh)
+    }
+
+    /// The points on the triangles are put on the round faces and edges that
+    /// these stand for, as far as the pieces stay sound: else each side of a
+    /// facet would be a notch, the sharper the finer the mesh.
+    fn round_off(&self, nodes: &mut [DVec3], tets: &[[u32; 4]], on: &[On]) {
+        if self.skin.shape.up.is_empty() {
+            return;
+        }
+        let mut of: Vec<Vec<u32>> = vec![vec![]; nodes.len()];
+        for (t, v) in tets.iter().enumerate() {
+            v.iter().filter(|v| matches!(on[**v as usize], On::Edge(..) | On::Face(_))).for_each(|v| of[*v as usize].push(t as u32));
+        }
+        for i in 0..nodes.len() {
+            let was = nodes[i];
+            let to = match on[i] {
+                On::Edge(l, s) => self.lines[l as usize].round(s),
+                On::Face(f) => match self.skin.nearest(was, Some(f), self.how.size) {
+                    Some((p, t)) => self.skin.lift(p, t),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let size = |nodes: &[DVec3], t: u32| volume(tets[t as usize].map(|i| nodes[i as usize]));
+            let first: Vec<f64> = of[i].iter().map(|t| size(nodes, *t)).collect();
+            for part in [1.0, 0.6, 0.3, 0.0] {
+                nodes[i] = was.lerp(to, part);
+                if of[i].iter().zip(&first).all(|(t, v)| size(nodes, *t) > 0.4 * v) {
+                    break;
+                }
+            }
+        }
     }
 
     fn face_of(&mut self, s: [u32; 3], t: u32, k: usize) -> u32 {
@@ -620,12 +726,12 @@ impl Work<'_> {
                     if !matches!(on[a as usize], On::Edge(x, _) if x != l as u32) && !matches!(on[b as usize], On::Edge(x, _) if x != l as u32) && let (Some(x), Some(y)) = (place(a), place(b)) {
                         let best = x.iter().flat_map(|x| y.iter().map(move |y| (*x, *y))).min_by(|a, b| (a.0 - a.1).abs().total_cmp(&(b.0 - b.1).abs()));
                         if let Some((x, y)) = best && (x - y).abs() < 1.7 * p.distance(q) {
-                            to = Some(line.at((x + y) / 2.0));
+                            to = Some(line.round((x + y) / 2.0));
                             break;
                         }
                     }
                 }
-                let to = to.or_else(|| self.skin.nearest((p + q) / 2.0, Some(*f), 0.3 * p.distance(q)).map(|x| x.0));
+                let to = to.or_else(|| self.skin.nearest((p + q) / 2.0, Some(*f), 0.3 * p.distance(q)).map(|x| self.skin.lift(x.0, x.1)));
                 if let Some(to) = to && to.distance((p + q) / 2.0) > 1e-9 * p.distance(q) {
                     want.insert(m, to);
                 }

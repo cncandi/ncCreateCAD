@@ -224,6 +224,36 @@ fn splined() {
     done();
 }
 
+/// Two bodies with the same free-form wall, drawn differently, that lie on each
+/// other there only in a corner of a twentieth of a millimetre.
+#[test]
+fn one_wall_in_a_small_corner() {
+    let p: Vec<DVec3> = [(0.0, 0.0), (12.0, -2.0), (16.0, 8.0), (7.0, 12.0), (-3.0, 9.0)].iter().map(|p| v3(p.0, p.1, 0.0)).collect();
+    let s = Spline::through(&p, End::Periodic).unwrap();
+    let (a, b) = s.range();
+    let c = mendy_brep::curve::Curve::Spline(s);
+    // (Wider at the top, so that the wall is bent both ways.)
+    let ring = |z: f64| {
+        let by = |p: DVec3| v3(6.5, 5.0, 0.0) + (p - v3(6.5, 5.0, 0.0)) * (1.0 + z * z * 1e-3) + DVec3::Z * z;
+        let at: Vec<DVec3> = (0..24).map(|i| by(c.p(a + (b - a) * i as f64 / 24.0))).collect();
+        vec![Edge::bspline(&at, BSplineEnd::Periodic).unwrap()]
+    };
+    let k = Solid::loft([ring(0.0), ring(4.0), ring(8.0), ring(12.0), ring(16.0)].iter().map(|r| r.iter()), false).unwrap();
+    let long = Body::new(k.body().faces.iter().map(|f| face(f.s.longer(3.0), f.flip, f.loops.clone())).collect());
+    let low = op(k.body(), &block(v3(-20.0, -20.0, -1.0), v3(40.0, 40.0, 10.0)), Op::Common, "below");
+    for i in 0..6 {
+        let t = a + (b - a) * (i as f64 + 0.3) / 6.0;
+        let way = c.tangent(t).cross(DVec3::Z).normalize();
+        let tip = v3(c.p(t).x, c.p(t).y, 9.95);
+        let turn = Tr::rotation(DVec3::ZERO, DVec3::Z, way.y.atan2(way.x));
+        let on_edge = block(v3(-60.0, 0.0, 0.0), v3(60.0, 5.0, 5.0)).map(&Tr::rotation(DVec3::ZERO, DVec3::X, std::f64::consts::FRAC_PI_4), false);
+        let wedge = on_edge.map(&turn, false).map(&Tr::translation(tip), false);
+        let high = op(&long, &wedge, Op::Common, "the wedge of it");
+        let (x, y) = (op(&low, &high, Op::Cut, "by the wedge of it"), op(&low, &wedge, Op::Cut, "by the wedge"));
+        assert!((x.volume() - y.volume()).abs() < 1e-5 && low.volume() - x.volume() > 0.01, "{i}: {} and {}", x.volume() - low.volume(), y.volume() - low.volume());
+    }
+}
+
 /// Put together from pieces, a body has no more faces than made at once.
 #[test]
 fn cleaned() {

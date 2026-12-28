@@ -958,7 +958,9 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
         }
         // (A straight one of a file may lie off the faces it is between: then it
         // is drawn anew, where they do meet.)
-        let on = || [0.0, 0.3, 0.6, 1.0].iter().all(|k| { let p = s.e.c.p(s.e.a + (s.e.b - s.e.a) * k); s.s.iter().all(|f| f.sd(p).abs() < 2e-6) });
+        // (Nor does a circle go on along a free form past its ends.)
+        let free = s.s.iter().any(|f| matches!(f, Surf::Sheet(_)));
+        let on = || (if free { &[-0.1, 0.0, 0.3, 0.6, 1.0, 1.1][..] } else { &[0.0, 0.3, 0.6, 1.0] }).iter().all(|k| { let p = s.e.c.p(s.e.a + (s.e.b - s.e.a) * k); s.s.iter().all(|f| f.sd(p).abs() < 2e-6) });
         let simple = matches!(s.e.c, Curve::Line { .. } | Curve::Circle { .. }) && (s.e.closed() || on());
         let along = Along { s, cut: *cut, simple, square: None };
         let fail = || match cut {
@@ -1018,6 +1020,19 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
             if let Some(x) = others.iter().find(|x| x.0.cross(out).length() < 1e-5 && x.0.dot(out) > 0.0) {
                 if let Some(to) = handed(b, &uses, &along, x.1, x.2, v, t[k], out) {
                     t[k] = to;
+                    continue;
+                }
+                // Where the two do not end in quite the same place, a skin would
+                // stay between them: both go a little on, up to one plane.
+                let next = Along { s: x.1, cut: x.3, simple: false, square: None };
+                let its = if x.2 { 1 - k } else { k };
+                if let (Some(own), Some(its)) = (along.section(t[k]), next.section(if its == 0 { x.1.e.a } else { x.1.e.b })) {
+                    let off = (0..2).map(|i| own.p[i].distance(its.p[if x.2 { i } else { 1 - i }])).fold(0.0, f64::max);
+                    if off > 5e-6 && off < 1e-3 {
+                        let l = own.p[0].distance(own.e).max(own.p[1].distance(own.e));
+                        halves.push((v.p, (x.0 + out).normalize(), l * 1.3, None));
+                        t[k] += l * 0.05 / s.e.c.eval(t[k])[1].length() * if k == 0 { -1.0 } else { 1.0 };
+                    }
                 }
                 continue;
             }
@@ -1194,6 +1209,19 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
             let over = (t[1] - t[0]) - (TAU * 0.98).max(long + (TAU - long) * 0.6);
             if over > 0.0 {
                 t = [t[0] + over * 0.5, t[1] - over * 0.5];
+            }
+        }
+        // One half of a hole or of a boss, whose other half is among them too:
+        // both its ends are at the same plane, but for a hair. One cut does for
+        // the two, for each by itself would reach over the other's.
+        if let [(o, n, _, None), (p, m, _, None)] = &halves[..]
+            && seams.iter().enumerate().any(|(j, (e, _))| j != i && !e.e.closed() && s.e.v.iter().all(|v| e.e.v.iter().any(|w| Arc::ptr_eq(v, w))))
+        {
+            let (at, to) = ((*o + *p) * 0.5, (*n + *m).normalize_or_zero());
+            let most = 1e-4 * o.distance(*p).min(1.0);
+            let off = |q: DVec3| (q - at).dot(to);
+            if n.dot(*m) > 0.0 && n.cross(*m).length() < 1e-4 && off(*o).abs() < most && (1..32).all(|i| off(s.e.c.p(s.e.a + (s.e.b - s.e.a) * i as f64 / 32.0)) < most) {
+                halves = vec![(at, to, f64::INFINITY, None)];
             }
         }
         // In pieces where its rims have a bend.

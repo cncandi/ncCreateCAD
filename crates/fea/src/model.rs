@@ -486,6 +486,7 @@ impl Model {
             // (Which triangle it is.)
             face: (0..m.skin.len() as u32).collect(),
             edges: vec![],
+            up: vec![],
         })).collect();
         let first: Vec<u32> = self.bodies.iter().scan(0, |at, b| { let x = *at; *at += b.0.nodes.len() as u32; Some(x) }).collect();
         let side_of = |b: usize| { let m = &self.bodies[b].0; let a: f64 = m.skin.iter().map(|s| { let p = [s[0], s[1], s[2]].map(|i| m.nodes[i as usize]); (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 }).sum(); (a / m.skin.len().max(1) as f64).sqrt() };
