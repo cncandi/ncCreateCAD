@@ -519,7 +519,7 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
             ui.checkbox(&mut p.triad, "Reference triad");
             ui.checkbox(&mut p.floor_grid, "Floor grid").on_hover_text("A grid under the model, with the axes in their colors; while a sketch is open it lies on the plane of the sketch");
             ui.checkbox(&mut p.view_cube, "View cube").on_hover_text("A cube with the axes in the lower left of the view, in place of the triad; click a face to look at it");
-            ui.checkbox(&mut p.view_selector, "View Selector").on_hover_text("A large glass cube around the model while the Orientation window is open (Space); Ctrl+Space shows it alone");
+            ui.checkbox(&mut p.view_selector, "View Selector").on_hover_text("A large glass cube around the model while the Orientation window is open (Space); Ctrl+Space shows it alone; hold Alt for its back");
             head(ui, "Section View");
             ui.checkbox(&mut p.section_rest, "Show the part cut away").on_hover_text("What the section plane takes off is still seen, faintly");
             ui.checkbox(&mut p.section_hatch, "Hatch the cut faces");

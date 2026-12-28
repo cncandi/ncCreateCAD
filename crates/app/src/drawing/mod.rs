@@ -4,7 +4,7 @@ pub mod ai;
 mod format;
 pub mod layout;
 pub mod models;
-mod palette;
+pub mod palette;
 pub mod ui;
 
 use std::collections::HashMap;
