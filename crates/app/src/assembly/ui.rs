@@ -187,6 +187,9 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut 
                     if item(ui, "Mass Properties...") {
                         cad.mass_props = true;
                     }
+                    if crate::icons::menu_row(ui, Some(Icon::RandomColors), true, "Random Colors").on_hover_text(RANDOM_TIP).clicked() {
+                        super::random_colors(cad, ui.input(|i| i.time));
+                    }
                     if !platform::WEB && item(ui, "Post Process: 3D Printing...") {
                         crate::print::request(cad, vec![]);
                     }
@@ -316,6 +319,9 @@ fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
                     if b(ui, Icon::Explode, "Exploded\nView", exploded, "Moves the components apart to look at them.") {
                         toggle_explode(cad);
                     }
+                    if b(ui, Icon::RandomColors, "Random\nColors", false, RANDOM_TIP) {
+                        super::random_colors(cad, ui.input(|i| i.time));
+                    }
                     if b(ui, Icon::Film, "Motion\nStudy", cad.asm.as_ref().is_some_and(|a| a.study().is_some()), "Animates the assembly with motors and keys over time.") {
                         let first = cad.asm.as_ref().and_then(|a| a.a.studies.first().map(|s| s.id));
                         match (cad.asm.as_ref().and_then(|a| a.motion.study), first) {
@@ -426,6 +432,8 @@ pub fn panel(ui: &mut egui::Ui, cad: &mut Cad) {
         });
     }));
 }
+
+const RANDOM_TIP: &str = "Gives each part a color of its own; with components selected, only theirs. Click again for other colors.";
 
 /// What a click on a row asks for.
 enum Row {

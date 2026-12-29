@@ -134,6 +134,8 @@ pub enum Constraint {
     Tangent(EntityId, EntityId),
     Concentric(EntityId, EntityId),
     Midpoint(PointId, EntityId),
+    /// A point halfway between two others.
+    Between(PointId, PointId, PointId),
     PointOnLine(PointId, EntityId),
     PointOnCircle(PointId, EntityId),
     /// Fix a point at a location.
@@ -207,7 +209,7 @@ impl Constraint {
             Constraint::Equal(..) => "Equal",
             Constraint::Tangent(..) => "Tangent",
             Constraint::Concentric(..) => "Concentric",
-            Constraint::Midpoint(..) => "Midpoint",
+            Constraint::Midpoint(..) | Constraint::Between(..) => "Midpoint",
             Constraint::PointOnLine(..) | Constraint::PointOnCircle(..) => "Coincident",
             Constraint::FixPoint(..) => "Fix",
             Constraint::Distance { .. } | Constraint::PointLineDistance { .. } => "Distance",
@@ -231,6 +233,7 @@ impl Constraint {
             | Constraint::FixPoint(p, _)
             | Constraint::PointLineDistance { p, .. } => vec![*p],
             Constraint::Symmetric(a, b, _) => vec![*a, *b],
+            Constraint::Between(m, a, b) => vec![*m, *a, *b],
             Constraint::Offset { items, .. } => items
                 .iter()
                 .flat_map(|i| match *i {

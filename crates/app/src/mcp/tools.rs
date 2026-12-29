@@ -1981,6 +1981,7 @@ fn suits(s: &Sketch, c: &Constraint) -> Result<()> {
         Constraint::PointOnCircle(_, e) | Constraint::Diameter { e, .. } | Constraint::Radius { e, .. } => round(*e),
         Constraint::Distance { a, b, .. } | Constraint::Coincident(a, b) | Constraint::HorizontalPoints(a, b) | Constraint::VerticalPoints(a, b) => a != b,
         Constraint::FixPoint(..) => true,
+        Constraint::Between(m, a, b) => m != a && m != b && a != b,
         Constraint::Offset { .. } => return Err("Offsets cannot be added this way.".into()),
     };
     let size = c.display_value().is_none_or(|v| v.is_finite() && (0.0..1e7).contains(&v));

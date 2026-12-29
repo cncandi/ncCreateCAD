@@ -3109,6 +3109,76 @@ pub fn paint_part(cad: &mut Cad, face: usize, level: crate::looks_ui::Level, loo
     Ok(name)
 }
 
+/// Random Colors: a color of its own for each part of the assembly (or of
+/// the components picked), all in one Undo. As an appearance dropped on a
+/// part, it goes into the part: components of the same part look the same.
+/// `seed`: any number; another one gives other colors.
+pub fn random_colors(cad: &mut Cad, seed: f64) {
+    let Some(asm) = cad.asm.as_ref() else { return };
+    let picked = selected(asm, cad);
+    let mut slots: Vec<u32> = vec![];
+    let (mut subs, mut own) = (false, false);
+    for c in asm.a.comps.iter().filter(|c| picked.is_empty() || picked.contains(&c.id)) {
+        // An opposite-hand part has the color of the part it mirrors.
+        let Some((s, _)) = asm.a.source(c.part) else { continue };
+        if s.sub.is_some() {
+            subs = true;
+            continue;
+        }
+        own |= !s.doc.paints.is_empty();
+        // The same file twice (two configurations): one part.
+        let known = slots.iter().any(|x| *x == s.id || asm.a.slot(*x).is_some_and(|o| o.path.is_some() && o.path == s.path));
+        if !known {
+            slots.push(s.id);
+        }
+    }
+    if slots.is_empty() {
+        cad.set_status(if subs { "Subassemblies keep the colors of their parts: open one to color them." } else { "There are no parts to color." });
+        return;
+    }
+    cad.checkpoint();
+    let Some(asm) = cad.asm.as_mut() else { return };
+    if let Some(step) = asm.undo.last_mut() {
+        step.1 = true;
+    }
+    for (i, id) in slots.iter().enumerate() {
+        let Some(slot) = asm.a.slot_mut(*id) else { continue };
+        let mut doc = (*slot.doc).clone();
+        doc.color = spread_color(seed, i);
+        // The finish stays; the picture on it would hide the color.
+        if let Some(l) = &mut doc.look {
+            l.color = doc.color;
+            l.texture = None;
+        }
+        slot.doc = Arc::new(doc);
+        slot.dirty = true;
+        let slot = slot.clone();
+        asm.a.spread(&slot);
+    }
+    asm.dirty = true;
+    cad.needs_rebuild = true;
+    let n = slots.len();
+    let mut msg = format!("{n} part{} colored. Save the assembly to keep the colors in the parts.", if n == 1 { "" } else { "s" });
+    if own {
+        msg += " Faces and bodies with an appearance of their own keep it.";
+    }
+    if subs {
+        msg += " Subassemblies are left as they are.";
+    }
+    cad.set_status(msg);
+}
+
+/// The color of part `i`: a golden angle of hue from the one before, so
+/// that any number of parts are as far apart as can be, in three shades.
+fn spread_color(seed: f64, i: usize) -> [f32; 3] {
+    let hue = (seed * 7.318 + i as f64 * 0.618_033_988_75).rem_euclid(1.0) * 6.0;
+    let (sat, val) = [(0.62, 0.90), (0.78, 0.68), (0.42, 0.95)][i % 3];
+    [5.0, 3.0, 1.0].map(|n: f64| {
+        let k = (n + hue) % 6.0;
+        (val - val * sat * k.min(4.0 - k).clamp(0.0, 1.0)) as f32
+    })
+}
+
 /// Saving a part that has no file of its own keeps it in the assembly.
 pub fn save_virtual(cad: &mut Cad) -> bool {
     if cad.path.is_some() || !cad.asm.as_ref().is_some_and(|a| a.editing.is_some()) {

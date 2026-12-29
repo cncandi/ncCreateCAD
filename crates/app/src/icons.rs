@@ -89,6 +89,7 @@ pub enum Icon {
     Keyboard,
     Eye,
     Appearance,
+    RandomColors,
     Decal,
     Scene,
     Render,
@@ -1159,6 +1160,25 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, enabled: bool) {
             }
             painter.circle_stroke(c, k, Stroke::new(1.0, INK));
         }
+        Icon::RandomColors => {
+            // A die, each face of another color.
+            let (x, y, s) = (0.5, 0.5, 0.48);
+            let (w, h) = (s * 0.88, s * 0.5);
+            let color = |red, green, blue| if enabled { Color32::from_rgb(red, green, blue) } else { Color32::from_gray(190) };
+            let faces = [
+                ((x, y - s), (w, h), (-w, h), color(250, 190, 40), &[(0.5, 0.5)][..]),
+                ((x - w, y - h), (w, h), (0.0, s), color(225, 70, 70), &[(0.27, 0.27), (0.73, 0.73)][..]),
+                ((x, y), (w, -h), (0.0, s), color(60, 130, 225), &[(0.24, 0.76), (0.5, 0.5), (0.76, 0.24)][..]),
+            ];
+            for ((ox, oy), a, b, fill, pips) in faces {
+                let at = |u: f32, v: f32| (ox + a.0 * u + b.0 * v, oy + a.1 * u + b.1 * v);
+                poly(painter, r, &[at(0.0, 0.0), at(1.0, 0.0), at(1.0, 1.0), at(0.0, 1.0)], fill, ink);
+                for (u, v) in pips {
+                    let ring: Vec<Pos2> = (0..12).map(|i| (i as f32 * std::f32::consts::TAU / 12.0).sin_cos()).map(|(sn, cs)| at(u + 0.13 * cs, v + 0.13 * sn)).map(|(x, y)| p(r, x, y)).collect();
+                    painter.add(Shape::convex_polygon(ring, Color32::WHITE, Stroke::NONE));
+                }
+            }
+        }
         Icon::Decal => {
             painter.rect(Rect::from_min_max(p(r, 0.12, 0.18), p(r, 0.88, 0.82)), 1.0, Color32::from_rgb(225, 238, 252), ink, StrokeKind::Inside);
             painter.add(Shape::convex_polygon(vec![p(r, 0.18, 0.76), p(r, 0.42, 0.42), p(r, 0.66, 0.76)], Color32::from_rgb(70, 150, 90), Stroke::NONE));
@@ -1597,6 +1617,7 @@ pub fn menu_icon(text: &str) -> Option<Icon> {
         _ if has("sketch") && !has("pattern") && !has("repair") => Icon::Sketch,
         _ if has("repair") => Icon::Check2,
         _ if has("edit feature") || t.starts_with("options") || has("settings") || has("preferences") => Icon::Options,
+        _ if has("random colors") => Icon::RandomColors,
         _ if has("appearance") => Icon::Appearance,
         _ if has("decal") => Icon::Decal,
         _ if has("scene") => Icon::Scene,

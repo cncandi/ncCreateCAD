@@ -95,6 +95,36 @@ fn id(s: &mut Sketch, c: Click) -> PointId {
     }
 }
 
+/// What holds the middle of a center rectangle: construction lines from
+/// corner to corner, from the middle of a side to that of the other, or
+/// none, only a relation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CenterLines {
+    #[default]
+    Corners,
+    Midpoints,
+    None,
+}
+
+/// Keep `mid` in the middle of a rectangle of these corners and sides.
+pub fn hold_center(s: &mut Sketch, mid: PointId, p: [PointId; 4], sides: [EntityId; 4], how: CenterLines) {
+    let ends = match how {
+        CenterLines::Corners => p,
+        CenterLines::Midpoints => [0, 1, 2, 3].map(|i| {
+            let m = s.add_point((s.p(p[i]) + s.p(p[(i + 1) % 4])) * 0.5);
+            s.add_constraint(Constraint::Midpoint(m, sides[i]), DVec2::ZERO);
+            m
+        }),
+        CenterLines::None => {
+            s.add_constraint(Constraint::Between(mid, p[0], p[2]), DVec2::ZERO);
+            return;
+        }
+    };
+    let d = s.add_line(ends[0], ends[2], true);
+    s.add_line(ends[1], ends[3], true);
+    s.add_constraint(Constraint::Midpoint(mid, d), DVec2::ZERO);
+}
+
 fn quad(s: &mut Sketch, p: [PointId; 4]) -> [EntityId; 4] {
     [0, 1, 2, 3].map(|i| s.add_line(p[i], p[(i + 1) % 4], false))
 }
@@ -152,13 +182,13 @@ fn arc_slot(s: &mut Sketch, c: PointId, a: PointId, b: PointId, r: f64) -> Resul
 
 /// Build a shape from its clicks.
 pub fn build(s: &mut Sketch, shape: Shape, c: &[Click], sides: u32) -> Result<(), String> {
-    build_with(s, shape, c, sides, true)
+    build_with(s, shape, c, sides, true, CenterLines::Corners)
 }
 
 /// The same; a polygon `inscribed` in its circle (the click is a corner) or
 /// circumscribed about it (the click is the middle of a side), as SolidWorks
-/// offers.
-pub fn build_with(s: &mut Sketch, shape: Shape, c: &[Click], sides: u32, inscribed: bool) -> Result<(), String> {
+/// offers; `lines` are those of a center rectangle.
+pub fn build_with(s: &mut Sketch, shape: Shape, c: &[Click], sides: u32, inscribed: bool, lines: CenterLines) -> Result<(), String> {
     if c.len() < shape.clicks() {
         return Err("More points are needed.".into());
     }
@@ -201,9 +231,7 @@ pub fn build_with(s: &mut Sketch, shape: Shape, c: &[Click], sides: u32, inscrib
             s.add_constraint(Constraint::Perpendicular(l[0], l[1]), DVec2::ZERO);
             s.add_constraint(Constraint::Parallel(l[0], l[2]), DVec2::ZERO);
             s.add_constraint(Constraint::Parallel(l[1], l[3]), DVec2::ZERO);
-            let d = s.add_line(p[0], p[2], true);
-            s.add_line(p[1], p[3], true);
-            s.add_constraint(Constraint::Midpoint(mid, d), DVec2::ZERO);
+            hold_center(s, mid, p, l, lines);
             s.add_entity(EntityKind::Point { p: mid }, true);
         }
         Shape::Parallelogram => {
@@ -408,7 +436,7 @@ mod polygon_kinds {
     #[test]
     fn circumscribed_sides_touch_the_circle() {
         let mut s = Sketch::new();
-        build_with(&mut s, Shape::Polygon, &[(DVec2::ZERO, None), (DVec2::new(10., 0.), None)], 6, false).unwrap();
+        build_with(&mut s, Shape::Polygon, &[(DVec2::ZERO, None), (DVec2::new(10., 0.), None)], 6, false, CenterLines::Corners).unwrap();
         assert!(s.solve());
         // The middle of each side lies 10 from the center; the corners farther.
         let lines: Vec<(DVec2, DVec2)> = s.live_entities().filter(|(_, e)| !e.construction).filter_map(|(i, _)| s.line_points(i)).map(|(a, b)| (s.p(a), s.p(b))).collect();

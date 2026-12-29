@@ -22,6 +22,8 @@ const REFS: &[&str] = &[
     "points", "near", "origin", "normal", "mid", "onto", "up_to2", "thick", "second", "vary", "recent",
     // Seldom meant again.
     "twist_deg", "vertex", "near_csk", "far_csk",
+    // A plain extrusion has straight sides, whatever the last one had.
+    "draft_deg", "draft_outward",
     // Off for one body, it would leave every later one apart, unseen: a
     // fillet at its foot then cuts into it instead of filling the corner.
     "merge",

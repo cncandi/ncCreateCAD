@@ -300,6 +300,10 @@ fn residuals(c: &Constraint, ctx: &Ctx, out: &mut Vec<f64>) {
                 out.push(d.y);
             }
         }
+        Between(m, a, b) => {
+            let d = ctx.p(*m) - (ctx.p(*a) + ctx.p(*b)) * 0.5;
+            out.extend([d.x, d.y]);
+        }
         PointOnLine(p, l) => {
             if let Some((a, b)) = ctx.line(*l) {
                 out.push(point_line_distance(ctx.p(*p), a, b));

@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use bevy::prelude::*;
+use mendy_document::shapes::CenterLines;
 use mendy_document::units::Units;
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +97,9 @@ pub struct Prefs {
     pub numeric_input: bool,
     /// And a dimension for each value typed there.
     pub numeric_dims: bool,
+    /// Construction lines of a center rectangle: 0 from the corners, 1 from
+    /// the middles of the sides, 2 none (set in its PropertyManager).
+    pub center_lines: u8,
     // ---- new documents ----
     pub units: Units,
     pub third_angle: bool,
@@ -158,6 +162,7 @@ pub const DEFAULT: Prefs = Prefs {
     input_value: true,
     numeric_input: false,
     numeric_dims: true,
+    center_lines: 0,
     units: mendy_document::units::SYSTEMS[0].2,
     third_angle: true,
     paper: 0,
@@ -208,6 +213,31 @@ pub fn get() -> Prefs {
         return DEFAULT;
     }
     *NOW.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(load)
+}
+
+pub fn center_lines() -> CenterLines {
+    #[cfg(test)]
+    let k = TEST_LINES.with(|l| l.get());
+    #[cfg(not(test))]
+    let k = get().center_lines;
+    match k {
+        1 => CenterLines::Midpoints,
+        2 => CenterLines::None,
+        _ => CenterLines::Corners,
+    }
+}
+
+pub fn set_center_lines(l: CenterLines) {
+    #[cfg(test)]
+    TEST_LINES.with(|x| x.set(l as u8));
+    #[cfg(not(test))]
+    let _ = set(Prefs { center_lines: l as u8, ..get() });
+}
+
+// Tests run side by side and have no preferences: each its own choice.
+#[cfg(test)]
+thread_local! {
+    static TEST_LINES: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
 fn path() -> Option<std::path::PathBuf> {

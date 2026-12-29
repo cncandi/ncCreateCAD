@@ -5055,6 +5055,24 @@ pub(crate) fn sketch_pm(ui: &mut egui::Ui, cad: &mut Cad) {
                 cad.segments = n.round() as u32;
             }
         }),
+        SketchTool::CenterRect | SketchTool::Shape(mendy_document::shapes::Shape::Rect3Center) => group_opt(ui, "Rectangle Type", |ui| {
+            use mendy_document::shapes::CenterLines;
+            let was = crate::prefs::center_lines();
+            let mut on = was != CenterLines::None;
+            let mut now = was;
+            if ui.checkbox(&mut on, "Add construction lines").changed() {
+                now = if on { CenterLines::Corners } else { CenterLines::None };
+            }
+            if on {
+                ui.indent("center_lines", |ui| {
+                    ui.radio_value(&mut now, CenterLines::Corners, "From Corners");
+                    ui.radio_value(&mut now, CenterLines::Midpoints, "From Midpoints");
+                });
+            }
+            if now != was {
+                crate::prefs::set_center_lines(now);
+            }
+        }),
         SketchTool::Shape(mendy_document::shapes::Shape::Polygon) => group_opt(ui, "Parameters", |ui| {
             choices(ui, &mut cad.polygon_inscribed, &[
                 (true, Pic::Inscribed, "Inscribed circle", "The corners lie on the circle"),
@@ -5296,7 +5314,7 @@ fn relation_glyph(c: &Constraint) -> Option<&'static str> {
         Constraint::Tangent(..) => "T",
         Constraint::Symmetric(..) => "S",
         Constraint::Concentric(..) => "O",
-        Constraint::Midpoint(..) => "M",
+        Constraint::Midpoint(..) | Constraint::Between(..) => "M",
         Constraint::FixPoint(..) => "F",
         Constraint::Coincident(..) | Constraint::PointOnLine(..) | Constraint::PointOnCircle(..) => "x",
         _ => return None,

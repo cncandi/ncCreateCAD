@@ -3821,12 +3821,13 @@ fn feature_values_are_offered_again() {
     r.block();
     // The block was extruded 10 mm, the default: offered as it was.
     let base = r.cad().doc.features[0].id;
-    let made = FeatureKind::Extrude { sketch: base, cut: false, params: ExtrudeParams { depth: 5.0, end: EndCondition::MidPlane, draft_deg: 2.0, merge: false, ..Default::default() } };
+    let made = FeatureKind::Extrude { sketch: base, cut: false, params: ExtrudeParams { depth: 5.0, end: EndCondition::MidPlane, draft_deg: 2.0, draft_outward: true, merge: false, ..Default::default() } };
     crate::remember::keep(CadCmd::ExtrudeBoss, &made);
     commands::start_command(r.cad(), CadCmd::ExtrudeBoss);
     let FeatureKind::Extrude { sketch, params, .. } = r.cad().pm.as_ref().unwrap().draft.clone() else { panic!() };
     assert_eq!(sketch, commands::NO_SKETCH, "the sketch is picked anew");
-    assert_eq!((params.depth, params.end, params.draft_deg), (5.0, EndCondition::MidPlane, 2.0));
+    assert_eq!((params.depth, params.end), (5.0, EndCondition::MidPlane));
+    assert_eq!((params.draft_deg, params.draft_outward), (0.0, false), "straight sides each time");
     assert!(params.merge, "Merge result starts on each time");
     commands::cancel_pm(r.cad());
     // Up To Surface needs its surface picked: not offered.
@@ -4472,4 +4473,84 @@ fn cut_paths(r: &mut Rig, setup: usize) {
         if d.bad() { wrong.push(name); }
     }
     println!("to be mended: {wrong:?}");
+}
+
+/// A center rectangle with diagonals, with lines between the middles of the
+/// sides, or with none: its center stays in the middle in each case.
+#[test]
+fn center_rectangle_construction_lines() {
+    use mendy_document::shapes::CenterLines;
+    for (how, extra) in [(CenterLines::Corners, 2), (CenterLines::Midpoints, 2), (CenterLines::None, 0)] {
+        let mut r = Rig::new();
+        crate::prefs::set_center_lines(how);
+        // The block is made 40 x 20 about the origin, fully defined.
+        r.block();
+        let FeatureKind::Sketch { sketch, .. } = &r.cad().doc.features[0].kind else { panic!() };
+        let lines: Vec<bool> = sketch.live_entities().filter(|(_, e)| matches!(e.kind, EntityKind::Line { .. })).map(|(_, e)| e.construction).collect();
+        assert_eq!((lines.iter().filter(|c| !**c).count(), lines.iter().filter(|c| **c).count()), (4, extra), "{how:?}");
+        assert!(sketch.points.iter().any(|p| p.pos.distance(DVec2::new(20.0, 10.0)) < 1e-6) && sketch.points.iter().any(|p| p.pos.distance(DVec2::new(-20.0, -10.0)) < 1e-6), "{how:?}: centered");
+        // About a point of its own, too.
+        let mut r = Rig::new();
+        r.front_sketch();
+        r.tool(SketchTool::CenterRect);
+        r.click(30., 10., 0.);
+        r.click(42., 17., 0.);
+        let sk = r.cad().active_sketch().unwrap();
+        assert!(sk.live_entities().any(|(_, e)| matches!(e.kind, EntityKind::Point { .. })), "{how:?}: its center is there");
+        assert_eq!(sk.live_entities().filter(|(_, e)| matches!(e.kind, EntityKind::Line { .. })).count(), 4 + extra);
+        crate::prefs::set_center_lines(CenterLines::Corners);
+    }
+}
+
+/// Random Colors: each part its own, copies alike, one Undo for all.
+#[test]
+fn random_colors_in_an_assembly() {
+    let mut r = Rig::new();
+    crate::assembly::new_assembly(r.cad());
+    r.cad().home = false;
+    r.insert_block();
+    r.insert_block();
+    // Parts of their own beside the block that is there twice.
+    for i in 0..6 {
+        let asm = r.cad().asm.as_mut().unwrap();
+        let mut doc = (*asm.a.parts[0].doc).clone();
+        doc.name = format!("Other{i}");
+        let p = asm.a.add_part(doc, None);
+        let mut c = asm.a.comps[0].clone();
+        (c.id, c.part) = (900 + i, p);
+        asm.a.comps.push(c);
+    }
+    r.cad().needs_rebuild = true;
+    r.frame();
+    r.frame();
+    let colors = |r: &mut Rig| r.cad().asm.as_ref().unwrap().a.parts.iter().map(|p| p.doc.color).collect::<Vec<_>>();
+    let before = colors(&mut r);
+    crate::assembly::random_colors(r.cad(), 12.34);
+    r.frame();
+    r.frame();
+    let one = colors(&mut r);
+    let far = |a: &[f32; 3], b: &[f32; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max) > 0.05;
+    for i in 0..one.len() {
+        assert!(one[i].iter().all(|v| (0.0..=1.0).contains(v)));
+        for j in 0..i {
+            assert!(far(&one[i], &one[j]), "{i} {j}: {one:?}");
+        }
+    }
+    // What is shown has them.
+    let shown: std::collections::HashSet<[u32; 4]> = r.cad().tint.iter().map(|c| c.map(f32::to_bits)).collect();
+    assert_eq!(shown.len(), one.len());
+    crate::assembly::random_colors(r.cad(), 56.78);
+    r.frame();
+    assert_ne!(colors(&mut r), one, "other colors the next time");
+    r.cad().undo();
+    r.frame();
+    assert_eq!(colors(&mut r), one);
+    r.cad().undo();
+    r.frame();
+    assert_eq!(colors(&mut r), before);
+    // Only the part of the component picked.
+    r.cad().selection = vec![Sel::Comp(902)];
+    crate::assembly::random_colors(r.cad(), 1.0);
+    let now = colors(&mut r);
+    assert_eq!(now.iter().zip(&before).filter(|(a, b)| a != b).count(), 1);
 }

@@ -1206,11 +1206,9 @@ pub fn sketch_input(
                 sk.add_constraint(Constraint::Vertical(lines[1]), DVec2::ZERO);
                 sk.add_constraint(Constraint::Vertical(lines[3]), DVec2::ZERO);
                 if center_mode {
-                    let d1 = sk.add_line(ids[0], ids[2], true);
-                    sk.add_line(ids[1], ids[3], true);
                     let cp = sess.ts.clicks[0].1.unwrap_or_else(|| sk.add_point(a));
-                    sk.add_constraint(Constraint::Midpoint(cp, d1), DVec2::ZERO);
-                    if !sk.entity_points(d1).contains(&cp) && sess.ts.clicks[0].1.is_none() {
+                    mendy_document::shapes::hold_center(sk, cp, ids, lines, crate::prefs::center_lines());
+                    if sess.ts.clicks[0].1.is_none() {
                         sk.add_entity(EntityKind::Point { p: cp }, true);
                     }
                 }
@@ -1333,7 +1331,7 @@ pub fn sketch_input(
             }
             let sides = cad.polygon_sides;
             let inscribed = cad.polygon_inscribed;
-            run_op(&mut cad, |s| mendy_document::shapes::build_with(s, kind, &clicks, sides, inscribed).map(|_| true));
+            run_op(&mut cad, |s| mendy_document::shapes::build_with(s, kind, &clicks, sides, inscribed, crate::prefs::center_lines()).map(|_| true));
             cad.sketch.as_mut().unwrap().ts = ToolState::default();
         }
         SketchTool::Spline => {

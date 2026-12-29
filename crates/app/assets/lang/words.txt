@@ -890,3 +890,8 @@ Mendy CAD — middle-drag to rotate, Ctrl+middle-drag to pan, wheel to zoom.|Men
 Sketch Entities|Entidades de esboço|Entidades de croquis|Skizzenelemente|Entités d'esquisse|草图绘制实体|スケッチ エンティティ|Объекты эскиза|Entità di schizzo|스케치 요소
 Sketch Tools|Ferramentas de esboço|Herramientas de croquizar|Skizzieren|Outils d'esquisse|草图工具|スケッチ ツール|Инструменты эскиза|Strumenti di schizzo|스케치 도구
 Already used by|Já usado por|Ya lo usa|Bereits belegt durch|Déjà utilisé par|已被使用|使用中のコマンド|Уже занято командой|Già usato da|이미 사용 중인 명령
+Random Colors|Cores aleatórias|Colores aleatorios|Zufällige Farben|Couleurs aléatoires|随机颜色|ランダムな色|Случайные цвета|Colori casuali|임의 색상
+Rectangle Type|Tipo de retângulo|Tipo de rectángulo|Rechtecktyp|Type de rectangle|矩形类型|矩形タイプ|Тип прямоугольника|Tipo di rettangolo|사각형 유형
+Add construction lines|Adicionar linhas de construção|Agregar líneas constructivas|Konstruktionslinien hinzufügen|Ajouter des lignes de construction|添加构造性直线|作図線の追加|Добавить вспомогательные линии|Aggiungi linee di costruzione|보조선 추가
+From Corners|Dos cantos|Desde las esquinas|Von Ecken|Depuis les coins|从边角|コーナーから|Из углов|Dagli angoli|코너에서
+From Midpoints|Dos pontos médios|Desde los puntos medios|Von Mittelpunkten|Depuis les milieux|从中点|中点から|Из средних точек|Dai punti medi|중간점에서

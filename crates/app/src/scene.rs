@@ -1556,7 +1556,7 @@ fn draw_rubber_band(cad: &Cad, s: &crate::state::SketchSession, vi: &ViewInfo, o
         if clicks.len() >= k.clicks() {
             let mut copy = sk.clone();
             let n = copy.entities.len();
-            if mendy_document::shapes::build_with(&mut copy, k, &clicks, cad.polygon_sides, cad.polygon_inscribed).is_ok() {
+            if mendy_document::shapes::build_with(&mut copy, k, &clicks, cad.polygon_sides, cad.polygon_inscribed, crate::prefs::center_lines()).is_ok() {
                 for e in n..copy.entities.len() {
                     let pts: Vec<Vec3> = entity_polyline(&copy, e).into_iter().map(w).collect();
                     if pts.len() >= 2 {
@@ -1640,7 +1640,15 @@ fn draw_rubber_band(cad: &Cad, s: &crate::state::SketchSession, vi: &ViewInfo, o
                 let d = cur - c;
                 let q = [c - d, DVec2::new(c.x + d.x, c.y - d.y), c + d, DVec2::new(c.x - d.x, c.y + d.y), c - d];
                 ov.linestrip(q.map(w), col);
-                dash.line(w(c - d), w(c + d), col);
+                use mendy_document::shapes::CenterLines;
+                match crate::prefs::center_lines() {
+                    CenterLines::Corners => dash.line(w(c - d), w(c + d), col),
+                    CenterLines::Midpoints => {
+                        dash.line(w(DVec2::new(c.x, c.y - d.y)), w(DVec2::new(c.x, c.y + d.y)), col);
+                        dash.line(w(DVec2::new(c.x - d.x, c.y)), w(DVec2::new(c.x + d.x, c.y)), col);
+                    }
+                    CenterLines::None => {}
+                }
             }
         }
         _ => {}
