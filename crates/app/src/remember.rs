@@ -22,6 +22,9 @@ const REFS: &[&str] = &[
     "points", "near", "origin", "normal", "mid", "onto", "up_to2", "thick", "second", "vary", "recent",
     // Seldom meant again.
     "twist_deg", "vertex", "near_csk", "far_csk",
+    // Off for one body, it would leave every later one apart, unseen: a
+    // fillet at its foot then cuts into it instead of filling the corner.
+    "merge",
 ];
 
 /// Choices that need something picked with them.

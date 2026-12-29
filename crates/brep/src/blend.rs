@@ -3,7 +3,7 @@
 //! slope of a chamfer). It is taken off a convex edge and added to a concave
 //! one. Where three rounds meet, what the ball does not reach goes as well.
 
-use crate::boolean::{Op, combine};
+use crate::boolean::{Op, combine, sound};
 use crate::curve::Curve;
 use crate::isect;
 use crate::make::{self, Res};
@@ -675,7 +675,7 @@ const FLAT: f64 = 8e-3;
 pub fn blend(b: &Body, cuts: &[(E, Cut)]) -> Res<crate::boolean::Made> {
     let all = chain(b, &b.uses(), cuts);
     if let Some(m) = in_turn(b, &all) {
-        return in_one(b, attached(b, m), &all);
+        return in_one(b, attached(b, m), &all).map(faded).map(joined);
     }
     let mut left = 0;
     let m = blend_but(b, &all, &[], 1e-5, &mut left);
@@ -685,7 +685,7 @@ pub fn blend(b: &Body, cuts: &[(E, Cut)]) -> Res<crate::boolean::Made> {
         Err(_) if !crate::many::stopped() && left > 0 => blend_but(b, &all, &[], FLAT, &mut 0).or(m),
         _ => m,
     }
-    .and_then(|m| in_one(b, attached(b, m), &all))
+    .and_then(|m| in_one(b, attached(b, m), &all).map(faded).map(joined))
     .or_else(|why| match if crate::many::stopped() { None } else { without_strips(b, &all) } {
         Some((c, all, was)) => {
             let mut m = blend(&c, &all).map_err(|_| why)?;
@@ -751,6 +751,198 @@ fn in_one(b: &Body, m: crate::boolean::Made, all: &[(E, Cut)]) -> Res<crate::boo
     })
 }
 
+/// What is filled in ends in the walls at its two ends: those ends are made one
+/// with the walls, so that no line is left between them.
+fn joined(m: crate::boolean::Made) -> crate::boolean::Made {
+    let old: HashSet<u64> = m.from.iter().map(|x| x[0]).collect();
+    let may = |f: &F, g: &F| old.contains(&f.id) != old.contains(&g.id);
+    let any = m.body.uses().values().any(|u| match u[..] {
+        [x, y] => { let (f, g) = (&m.body.faces[x.0], &m.body.faces[y.0]); may(f, g) && crate::clean::one(f, g) }
+        _ => false,
+    });
+    if !any {
+        return m;
+    }
+    let (body, new) = crate::clean::clean_if(&m.body, &may);
+    if m.body.closed() != body.closed() || (body.area() - m.body.area()).abs() > 1e-7 * m.body.area() + 1e-6 {
+        return m;
+    }
+    let mut was: HashMap<u64, Vec<u64>> = HashMap::default();
+    for x in &m.from {
+        was.entry(x[0]).or_default().push(x[1]);
+    }
+    let mut from: Vec<[u64; 2]> = new.iter().flat_map(|n| was.get(&n[1]).into_iter().flatten().map(|o| [n[0], *o])).collect();
+    from.sort_unstable();
+    from.dedup();
+    crate::boolean::Made { body, from, loose: m.loose }
+}
+
+/// Where a round goes over the end of a fill, the fill goes on round it as a
+/// ring and would stop at a flat end, on the line where the round goes over
+/// into its wall. There it fades instead: smaller and smaller round the
+/// bend, until it comes to nothing at the foot of that line.
+fn faded(m: crate::boolean::Made) -> crate::boolean::Made {
+    fades(m).0
+}
+
+/// The same, and at how many places.
+fn fades(mut m: crate::boolean::Made) -> (crate::boolean::Made, usize) {
+    let mut n = 0;
+    let ends: Vec<u64> = m.body.faces.iter().filter(|f| matches!(f.s, Surf::Plane { .. }) && matches!(&f.loops[..], [l] if l.len() == 3)).map(|f| f.id).collect();
+    for id in ends {
+        if let Some((body, new)) = m.body.faces.iter().position(|f| f.id == id).and_then(|i| fade(&m.body, i)) {
+            // (Each new face comes from what the one before it came from.)
+            let more: Vec<[u64; 2]> = new.iter().flat_map(|n| m.from.iter().filter(|x| x[0] == n[1]).map(|x| [n[0], x[1]])).collect();
+            m.from.extend(more);
+            let left: HashSet<u64> = body.faces.iter().map(|f| f.id).collect();
+            m.from.retain(|x| left.contains(&x[0]));
+            m.body = body;
+            n += 1;
+        }
+    }
+    (m, n)
+}
+
+/// The body with this flat end and the ring before it made one that fades;
+/// which faces are new, and what they were. `None` if it is no such end.
+fn fade(b: &Body, end: usize) -> Option<(Body, Vec<[u64; 2]>)> {
+    let uses = b.uses();
+    // The face on the other side of an edge, if there is just one.
+    let past = |i: usize, e: &E| match &uses[&Arc::as_ptr(e)][..] {
+        [x, y] if x.0 == i && y.0 != i => Some(*y),
+        [x, y] if y.0 == i && x.0 != i => Some(*x),
+        _ => None,
+    };
+    // Its arc to the ring, and its two lines: on the floor, and up the wall.
+    let l = &b.faces[end].loops[0];
+    let k = (0..3).find(|k| matches!(l[*k].e.c, Curve::Circle { .. }))?;
+    let arc = &l[k].e;
+    let ring = past(end, arc)?.0;
+    let Surf::Torus { f: tf, r: big, t } = b.faces[ring].s else { return None };
+    let [rl] = &b.faces[ring].loops[..] else { return None };
+    if rl.len() != 4 {
+        return None;
+    }
+    let q = rl.iter().position(|c| Arc::ptr_eq(&c.e, arc))?;
+    let first = &rl[(q + 2) % 4];
+    let (mut floor, mut round) = (None, None);
+    for side in [&rl[(q + 1) % 4], &rl[(q + 3) % 4]] {
+        let u = past(ring, &side.e)?;
+        match &b.faces[u.0].s {
+            Surf::Plane { f } if f.z.cross(tf.z).length() < 1e-9 => floor = Some((side, u, f.o)),
+            Surf::Cylinder { f, r } if f.z.cross(tf.z).length() < 1e-9 && (tf.o - f.o).cross(f.z).length() < 1e-7 && (r + t - big).abs() < 1e-7 => round = Some((side, u, *r)),
+            _ => {}
+        }
+    }
+    let (floor, round) = (floor?, round?);
+    let (mut on_floor, mut up) = (None, None);
+    for c in [&l[(k + 1) % 3], &l[(k + 2) % 3]] {
+        let Curve::Line { d, .. } = c.e.c else { return None };
+        let u = past(end, &c.e)?;
+        if u.0 == floor.1.0 {
+            on_floor = Some((c, u));
+        } else if d.cross(tf.z).length() < 1e-9 {
+            up = Some((c, u));
+        }
+    }
+    let ((on_floor, floor_at), (up, wall_at)) = (on_floor?, up?);
+    // Where they meet: the line stands on the round itself, over that.
+    let foot = on_floor.e.v.iter().find(|v| up.e.v.iter().any(|w| Arc::ptr_eq(v, w)))?;
+    let at = |p: DVec3| { let v = p - tf.o; v - tf.z * v.dot(tf.z) };
+    if [ring, end, floor.1.0].contains(&wall_at.0) || (at(foot.p).length() - round.2).abs() > 1e-7 || !up.e.v.iter().any(|v| rl.iter().any(|c| c.e.v.iter().any(|w| Arc::ptr_eq(v, w)))) {
+        return None;
+    }
+    // From where it begins, by the angle: `x` there, `y` on round the bend.
+    let ends_of = |c: &Co| Some((first.e.v.iter().find(|v| c.e.v.iter().any(|w| Arc::ptr_eq(v, w)))?.clone(), arc.v.iter().find(|v| c.e.v.iter().any(|w| Arc::ptr_eq(v, w)))?.clone()));
+    let ((low, _), (high, top)) = (ends_of(floor.0)?, ends_of(round.0)?);
+    let (x, to) = (at(low.p).normalize_or_zero(), at(foot.p).normalize_or_zero());
+    let turn = x.angle_between(to);
+    // (The short way round, and not so far that it would be no arc.)
+    let short = (at(round.0.e.mid()).normalize_or_zero() - (x + to).normalize_or_zero()).length() < 1e-6;
+    let z = (high.p - low.p).dot(tf.z).signum() * tf.z;
+    let o = low.p - at(low.p);
+    if !short || !(0.02..2.7).contains(&turn) || (o - floor.2).dot(z).abs() > 1e-7 || (foot.p - o).dot(z).abs() > 1e-7 || (top.p - o).dot(z) < 0.0 {
+        return None;
+    }
+    let y = (to - x * turn.cos()).normalize_or_zero();
+    let s = Surf::Sheet(Arc::new(fading(o, [x, y, z], round.2, t, turn)));
+    let Surf::Sheet(sheet) = &s else { return None };
+    let curve = |along: f64, v: &V| {
+        let c = sheet.iso(false, along);
+        let (a, b) = c.range();
+        edge(Curve::Spline(c), a, b, v.clone(), foot.clone())
+    };
+    let (below, above) = (curve(0.0, &low), curve(1.0, &high));
+    // The new one in place of what lay between the same two points.
+    let go = |e: &E, from: &V| Co { e: e.clone(), fwd: Arc::ptr_eq(&e.v[0], from) };
+    let mut loops = [b.faces[floor.1.0].loops.clone(), b.faces[round.1.0].loops.clone()];
+    if floor.1.1 != floor_at.1 {
+        return None;
+    }
+    let fl = &mut loops[0][floor.1.1];
+    let (i, j, n) = (floor.1.2, floor_at.2, fl.len());
+    let begin = if (i + 1) % n == j { i } else if (j + 1) % n == i { j } else { return None };
+    let from = fl[begin].from().clone();
+    fl[begin] = go(&below, &from);
+    if n < 3 { return None }
+    fl.remove((begin + 1) % n);
+    let rd = &mut loops[1][round.1.1];
+    let i = round.1.2;
+    let two = if Arc::ptr_eq(rd[i].from(), &high) { [go(&above, &high), go(&up.e, foot)] } else { [go(&up.e, &top), go(&above, foot)] };
+    rd.splice(i..=i, two);
+    // (Its own way round is against theirs.)
+    let own = first.clone();
+    let l = if Arc::ptr_eq(own.to(), &high) { vec![own, go(&above, &high), go(&below, foot)] } else { vec![own, go(&below, &low), go(&above, foot)] };
+    let e = sheet.eval(0.4, 0.5)[0];
+    let new = around(&s, vec![l], e);
+    let [fl, rd] = loops;
+    let (f, r) = (&b.faces[floor.1.0], &b.faces[round.1.0]);
+    let (nf, nr) = (face(f.s.clone(), f.flip, fl), face(r.s.clone(), r.flip, rd));
+    let was = vec![[new.id, b.faces[ring].id], [nf.id, f.id], [nr.id, r.id]];
+    // (It looks the way the ring did.)
+    if new.normal(first.e.mid()).dot(b.faces[ring].normal(first.e.mid())) < 0.99 {
+        return None;
+    }
+    let mut faces: Vec<F> = vec![];
+    for (i, g) in b.faces.iter().enumerate().filter(|x| x.0 != end) {
+        faces.push(if i == ring { new.clone() } else if i == floor.1.0 { nf.clone() } else if i == round.1.0 { nr.clone() } else { g.clone() });
+    }
+    let c = Body::new(faces);
+    sound(&c).ok()?;
+    Some((c, was))
+}
+
+/// The surface of a fill at the foot of a round of radius `r` that fades from
+/// `t` to nothing over this angle: at each angle a quarter circle, touching
+/// floor and round, of `t (cos a - cos turn) / (1 - cos turn)`. That begins
+/// as even as the ring it goes on from. `v` goes from the floor up.
+fn fading(o: DVec3, [x, y, z]: [DVec3; 3], r: f64, t: f64, turn: f64) -> Sheet {
+    // Products of polynomials given by their values at the control points.
+    let of = |n: usize, k: usize| (0..k).fold(1.0, |a, i| a * (n - i) as f64 / (i + 1) as f64);
+    let times = |a: &[f64], b: &[f64]| -> Vec<f64> {
+        let (n, m) = (a.len() - 1, b.len() - 1);
+        (0..=n + m).map(|k| (k.saturating_sub(m)..=k.min(n)).map(|i| of(n, i) * of(m, k - i) * a[i] * b[k - i]).sum::<f64>() / of(n + m, k)).collect()
+    };
+    // Cosine and sine over an angle, times the weight; and that.
+    let arc = |a: f64| [[1.0, (a / 2.0).cos(), a.cos()], [0.0, (a / 2.0).sin(), a.sin()], [1.0, (a / 2.0).cos(), 1.0]];
+    let ([ca, sa, wa], [cb, sb, wb]) = (arc(turn), arc(std::f64::consts::FRAC_PI_2));
+    let small: Vec<f64> = (0..3).map(|i| t * (ca[i] - turn.cos() * wa[i]) / (1.0 - turn.cos())).collect();
+    let ww = times(&wa, &wa);
+    let (cw, sw, cs, ss, ws) = (times(&ca, &wa), times(&sa, &wa), times(&ca, &small), times(&sa, &small), times(&wa, &small));
+    let (mut cps, mut w) = (vec![], vec![]);
+    for i in 0..5 {
+        for j in 0..3 {
+            let at = ww[i] * wb[j];
+            let (out, up) = (wb[j] - sb[j], wb[j] - cb[j]);
+            let p = x * (r * cw[i] * wb[j] + cs[i] * out) + y * (r * sw[i] * wb[j] + ss[i] * out) + z * (ws[i] * up);
+            cps.push(o + p / at);
+            w.push(at);
+        }
+    }
+    let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
+    Sheet::new(4, 2, ends(4), ends(2), cps, w)
+}
+
 /// What is filled in where an edge is cut in is there to fill the corner of
 /// the body: a piece of the result with none of the body in it is filling
 /// whose corner was taken off by a round beside it (where the two meet at
@@ -787,16 +979,227 @@ fn attached(b: &Body, mut m: crate::boolean::Made) -> crate::boolean::Made {
 
 /// Where an edge that stands out meets one where the body is cut in, at the
 /// end of a face: what is filled in there goes first, and the other then runs
-/// on over its end, as a ball would roll. `None` if there is no such place, or
-/// it does not work out.
+/// on over its end, as a ball would roll. But where the third edge there is
+/// one where the body is cut in as well, that is so the other way about: the
+/// round goes first, and the fill goes on round its foot. `None` if there is
+/// no such place, or it does not work out.
 fn in_turn(b: &Body, all: &[(E, Cut)]) -> Option<crate::boolean::Made> {
     let uses = b.uses();
     let seams: Vec<(Seam, Cut)> = all.iter().filter_map(|(e, c)| Some((seam(b, &uses, e)?, *c))).collect();
+    // The third edge at each such place, if there are three: does it stand out?
+    let edges = b.edges();
+    let mut third: Vec<Option<bool>> = vec![];
+    for (s, _) in seams.iter().filter(|x| x.0.convex && !x.0.e.closed()) {
+        for v in &s.e.v {
+            let at = |e: &E| !e.closed() && e.v.iter().any(|w| Arc::ptr_eq(v, w));
+            if seams.iter().any(|x| !x.0.convex && at(&x.0.e)) {
+                let more: Vec<&E> = edges.iter().filter(|e| at(e) && !seams.iter().any(|x| Arc::ptr_eq(&x.0.e, e))).collect();
+                third.push(if let [e] = more[..] { seam(b, &uses, e).map(|x| x.convex) } else { None });
+            }
+        }
+    }
+    // Where it is the same at all of them, what comes second fades round what
+    // went first. If it cannot, a fill is best made as if it were alone: the
+    // round going over its end would run down to the floor and leave crumbs.
+    let same = |x: bool| !third.is_empty() && third.iter().all(|t| *t == Some(x));
+    let (over, round) = (same(true), same(false));
+    let made = one_after(b, &seams, !round);
+    if over || round {
+        let (m, n) = made.map_or((None, 0), |m| { let (m, n) = fades(m); (Some(m), n) });
+        if n == third.len() {
+            return m;
+        }
+        return fading_ends(b, &seams, over, third.len()).or(m.filter(|_| over));
+    }
+    made
+}
+
+/// The same where the second fades round a bend at any slant: each is made up
+/// to a little before its corner, and the rest is a body of its own. `many`:
+/// at how many places. `None` if it is not so at all of them.
+fn fading_ends(b: &Body, seams: &[(Seam, Cut)], late: bool, many: usize) -> Option<crate::boolean::Made> {
+    let first: Vec<(E, Cut)> = seams.iter().filter(|x| x.0.convex != late).map(|x| (x.0.e.clone(), x.1)).collect();
+    let one = blend_but(b, &first, &[], 1e-5, &mut 0).ok()?;
+    let was: HashMap<u64, u64> = one.from.iter().map(|p| (p[0], p[1])).collect();
+    let (body, new) = crate::clean::clean_if(&one.body, &|f, g| was.contains_key(&f.id) != was.contains_key(&g.id));
+    let mut was: HashMap<u64, u64> = new.iter().filter_map(|p| was.get(&p[1]).map(|o| (p[0], *o))).collect();
+    let (uses, edges) = (body.uses(), body.edges());
+    let mut rest: Vec<(E, Cut)> = vec![];
+    let mut ends: Vec<(DVec3, Option<F>)> = vec![];
+    let mut tools: Vec<Body> = vec![];
+    for (s, cut) in seams.iter().filter(|x| x.0.convex == late) {
+        let there = |p: DVec3| s.e.near(p).1 < 1e-6;
+        let mut parts = edges.iter().filter(|g| there(g.mid()) && g.v.iter().all(|v| there(v.p))).filter_map(|g| seam(&body, &uses, g)).filter(|g| g.convex == late);
+        let (g, None) = (parts.next()?, parts.next()) else { return None };
+        let mut room = g.e.length();
+        for v in s.e.v.iter().filter(|v| !s.e.closed() && first.iter().any(|x| x.0.v.iter().any(|w| Arc::ptr_eq(v, w)))) {
+            let Cut::Round(r, r1) = *cut else { return None };
+            if (r - r1).abs() > 1e-9 || !matches!(g.e.c, Curve::Line { .. }) {
+                return None;
+            }
+            let v = g.e.v.iter().min_by(|a, b| a.p.distance(v.p).total_cmp(&b.p.distance(v.p)))?;
+            let (tool, wall, back) = fading_end(&body, &uses, &g, v, r, late)?;
+            room -= back;
+            if room < 1e-3 {
+                return None;
+            }
+            ends.push((v.p, Some(wall)));
+            tools.push(tool);
+        }
+        // (The edge may go the other way than it did.)
+        let turned = g.e.c.tangent(g.e.a).dot(s.e.c.tangent(s.e.nearest(g.e.v[0].p))) < 0.0;
+        rest.push((g.e.clone(), match *cut {
+            Cut::Round(x, y) if turned => Cut::Round(y, x),
+            Cut::Slope(x, y) if was.get(&g.f[0].id) != Some(&s.f[0].id) => Cut::Slope(y, x),
+            c => c,
+        }));
+    }
+    if tools.len() != many {
+        return None;
+    }
+    let mut m = blend_but(&body, &rest, &ends, 1e-5, &mut 0).ok()?;
+    was = m.from.iter().filter_map(|p| was.get(&p[1]).map(|o| (p[0], *o))).collect();
+    for t in &tools {
+        m = combine(&m.body, t, if late { Op::Cut } else { Op::Join }).ok()?;
+        was = m.from.iter().filter_map(|p| was.get(&p[1]).map(|o| (p[0], *o))).collect();
+    }
+    // The bands and what goes on from them are one again.
+    let (body, new) = crate::clean::clean_if(&m.body, &|f, g| !was.contains_key(&f.id) || !was.contains_key(&g.id));
+    sound(&body).ok()?;
+    Some(crate::boolean::Made { from: new.iter().filter_map(|p| was.get(&p[1]).map(|o| [p[0], *o])).collect(), body, loose: 0 })
+}
+
+/// What a band along a straight edge between two flat faces goes on into at
+/// its end `v`, where one of them (the floor) goes on and the other goes over
+/// into a round: at each angle about that a ball that touches both, smaller
+/// and smaller until it comes to nothing at the far end of the round's foot.
+/// With a stretch of the band before it; the plane where that is well under
+/// way; and how much of the edge it takes.
+fn fading_end(b: &Body, uses: &Uses, g: &Seam, v: &V, r: f64, late: bool) -> Option<(Body, F, f64)> {
+    let sign = if late { -1.0 } else { 1.0 };
+    // The foot of the round: between it and one of the two.
+    let (foot, floor, side, bend) = uses.values().find_map(|u| {
+        let [x, y] = u[..] else { return None };
+        let e = &b.co(x).e;
+        if e.closed() || Arc::ptr_eq(e, &g.e) || !e.v.iter().any(|w| Arc::ptr_eq(v, w)) {
+            return None;
+        }
+        [(x.0, y.0), (y.0, x.0)].into_iter().find_map(|(p, c)| {
+            let (p, c) = (&b.faces[p], &b.faces[c]);
+            let q = g.f.iter().position(|f| Arc::ptr_eq(f, p))?;
+            // (Not where one of the two goes on into it.)
+            let sharp = p.normal(v.p).cross(c.normal(v.p)).length() > 1e-3;
+            (sharp && matches!(c.s, Surf::Cylinder { .. })).then(|| (e.clone(), p, &g.f[1 - q], c))
+        })
+    })?;
+    let (Surf::Plane { .. }, Surf::Plane { .. }, Surf::Cylinder { f: axis, r: big }) = (&floor.s, &side.s, &bend.s) else { return None };
+    let far = foot.v.iter().find(|w| !Arc::ptr_eq(v, w))?;
+    let (o, a, big) = (axis.o, axis.z, *big);
+    let radial = |p: DVec3| { let q = p - o; (q - a * q.dot(a)).normalize_or_zero() };
+    let n = floor.normal(v.p) * sign;
+    let x = side.normal(v.p) * sign;
+    // (It touches that side where it begins.)
+    if radial(v.p).distance(x) > 1e-6 || n.dot(a).abs() < 0.2 {
+        return None;
+    }
+    let turn = x.angle_between(radial(far.p));
+    if !(0.02..2.7).contains(&turn) {
+        return None;
+    }
+    let y = (radial(far.p) - x * turn.cos()).normalize_or_zero();
+    if radial(foot.mid()).dot(y) <= 0.0 {
+        return None;
+    }
+    let size = |t: f64| r * (t.cos() - turn.cos()) / (1.0 - turn.cos());
+    let level = n.dot(v.p - o);
+    // Where the ball is, and what it touches: the floor and the round.
+    let ball = |t: f64| {
+        let (e, q) = (x * t.cos() + y * t.sin(), size(t));
+        let c = o + e * (big + q);
+        (c + a * ((level + q - n.dot(c - o)) / n.dot(a)), e, q)
+    };
+    let steps = 24;
+    // The three rows of points that hold its arcs, the middle one by weight.
+    let row = |t: f64| {
+        let (c, e, q) = ball(t);
+        let w = ((1.0 + n.dot(e)) * 0.5).sqrt();
+        ([c - n * q, (c - (n + e) * (q / (1.0 + n.dot(e)))) * w, c - e * q], w)
+    };
+    if (0..=steps).any(|i| n.dot(ball(turn * i as f64 / steps as f64).1) < -0.8) {
+        return None;
+    }
+    let h = turn / steps as f64;
+    let (mut cps, mut w, mut knots) = (vec![], vec![], vec![0.0; 4]);
+    let mut push = |i: usize, by: f64| {
+        let t = h * i as f64;
+        let ((p, z), (p0, z0), (p1, z1)) = (row(t), row(t - 1e-4), row(t + 1e-4));
+        for k in 0..3 {
+            let at = p[k] + (p1[k] - p0[k]) * (by * h / 3.0 / 2e-4);
+            let wt = if k == 1 { z + (z1 - z0) * (by * h / 3.0 / 2e-4) } else { 1.0 };
+            cps.push(at / wt);
+            w.push(wt);
+        }
+    };
+    push(0, 0.0);
+    for i in 0..steps {
+        push(i, 1.0);
+        push(i + 1, -1.0);
+        if i + 1 < steps {
+            knots.extend([h * (i + 1) as f64; 2]);
+        }
+    }
+    push(steps, 0.0);
+    knots.extend([turn; 4]);
+    // (All of the last ones are the one point it comes to.)
+    let last = cps.len() - 3;
+    cps[last..].fill(far.p);
+    let sheet = Arc::new(Sheet::new(3, 2, knots, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], cps, w));
+    // The stretch before it.
+    let back = (g.e.mid() - v.p).normalize_or_zero();
+    let (c, _, _) = ball(0.0);
+    let off = (c - v.p).dot(back);
+    let (cap, wall) = (off.max(0.0) + r, off.max(0.0) + 0.5 * r);
+    let corner = v.p + back * off;
+    let to = back * (cap - off);
+    let [v0, q, e0] = [v.p, far.p, corner + to].map(vert);
+    let [kp, kc] = [c - n * r, c - x * r].map(vert);
+    let [pp, ps] = [kp.p + to, kc.p + to].map(vert);
+    let arc = |c: DVec3, a: &V, b: &V| {
+        let f = Frame::with_x(c, (a.p - c).cross(b.p - c), a.p - c);
+        edge(Curve::Circle { f, r }, 0.0, f.angle(b.p), a.clone(), b.clone())
+    };
+    let run = |k: f64, a: &V| { let c = sheet.iso(false, k); let (lo, hi) = c.range(); edge(Curve::Spline(c), lo, hi, a.clone(), q.clone()) };
+    let base = if Arc::ptr_eq(&foot.v[0], v) { edge(foot.c.clone(), foot.a, foot.b, v0.clone(), q.clone()) } else { edge(foot.c.clone(), foot.a, foot.b, q.clone(), v0.clone()) };
+    let line = |a: &V, b: &V| line_edge(a, b);
+    let (along, low, high, rule) = (line(&e0, &v0), line(&pp, &kp), line(&ps, &kc), line(&kc, &v0));
+    let (cp, cs) = (line(&e0, &pp), line(&e0, &ps));
+    let (begin, end) = (arc(c + to, &pp, &ps), arc(c, &kp, &kc));
+    let (below, above) = (run(0.0, &kp), run(1.0, &kc));
+    let half = turn * 0.4;
+    let on_round = |t: f64| { let e = x * t.cos() + y * t.sin(); let p = o + e * big; p + a * ((level - n.dot(p - o)) / n.dot(a)) };
+    let (bc, be, bq) = ball(half);
+    let faces = vec![
+        around(&Surf::plane(e0.p, back), vec![vec![co(&cp, &e0), co(&begin, &pp), co(&cs, &ps)]], (e0.p + c + to - (n + x).normalize_or_zero() * r) * 0.5),
+        around(&side.s, vec![vec![co(&along, &e0), co(&rule, &v0), co(&high, &kc), co(&cs, &ps)]], (e0.p + ps.p) * 0.5 - back * (0.2 * r)),
+        around(&floor.s, vec![vec![co(&along, &e0), co(&base, &v0), co(&below, &q), co(&low, &kp), co(&cp, &pp)]], (e0.p + pp.p) * 0.5 - back * (0.2 * r)),
+        around(&bend.s, vec![vec![co(&base, &v0), co(&above, &q), co(&rule, &kc)]], bend.s.foot((on_round(half) + bc - be * bq) * 0.5)),
+        around(&Surf::Cylinder { f: Frame::with_x(c, back, -n), r }, vec![vec![co(&low, &pp), co(&end, &kp), co(&high, &kc), co(&begin, &ps)]], c + to * 0.5 - (n + x).normalize_or_zero() * r),
+        around(&Surf::Sheet(sheet.clone()), vec![vec![co(&end, &kp), co(&above, &kc), co(&below, &q)]], sheet.eval(half, 0.5)[0]),
+    ];
+    let body = whole(faces)?;
+    sound(&body).ok()?;
+    let out = -back * if late { -1.0 } else { 1.0 };
+    let plane = face(Surf::plane(v.p + back * wall, out), false, vec![]);
+    Some((body, plane, cap))
+}
+
+/// Those that stand out after the others (`late`), or before them.
+fn one_after(b: &Body, seams: &[(Seam, Cut)], late: bool) -> Option<crate::boolean::Made> {
     // Which of them, at which end, and which of its faces goes on there.
     let mut on: Vec<(usize, usize, usize)> = vec![];
-    for (i, (s, _)) in seams.iter().enumerate().filter(|x| x.1.0.convex && !x.1.0.e.closed()) {
+    for (i, (s, _)) in seams.iter().enumerate().filter(|x| x.1.0.convex == late && !x.1.0.e.closed()) {
         for k in 0..2 {
-            for (o, _) in seams.iter().filter(|x| !x.0.convex && !x.0.e.closed() && x.0.e.v.iter().any(|v| Arc::ptr_eq(v, &s.e.v[k]))) {
+            for (o, _) in seams.iter().filter(|x| x.0.convex != late && !x.0.e.closed() && x.0.e.v.iter().any(|v| Arc::ptr_eq(v, &s.e.v[k]))) {
                 let both: Vec<usize> = (0..2).filter(|q| o.f.iter().any(|f| Arc::ptr_eq(f, &s.f[*q]))).collect();
                 if let [q] = both[..] {
                     if on.iter().any(|x| (x.0, x.1) == (i, k)) {
@@ -810,7 +1213,7 @@ fn in_turn(b: &Body, all: &[(E, Cut)]) -> Option<crate::boolean::Made> {
     if on.is_empty() {
         return None;
     }
-    let filled: Vec<(E, Cut)> = seams.iter().filter(|x| !x.0.convex).map(|x| (x.0.e.clone(), x.1)).collect();
+    let filled: Vec<(E, Cut)> = seams.iter().filter(|x| x.0.convex != late).map(|x| (x.0.e.clone(), x.1)).collect();
     let one = blend_but(b, &filled, &[], 1e-5, &mut 0).ok()?;
     // (The ends of what is filled in are one with the faces they lie in.)
     let was: HashMap<u64, u64> = one.from.iter().map(|p| (p[0], p[1])).collect();
@@ -819,9 +1222,9 @@ fn in_turn(b: &Body, all: &[(E, Cut)]) -> Option<crate::boolean::Made> {
     let (uses, edges) = (body.uses(), body.edges());
     let mut rest: Vec<(E, Cut)> = vec![];
     let mut ends: Vec<V> = vec![];
-    for (i, (s, cut)) in seams.iter().enumerate().filter(|x| x.1.0.convex) {
+    for (i, (s, cut)) in seams.iter().enumerate().filter(|x| x.1.0.convex == late) {
         let there = |p: DVec3| s.e.near(p).1 < 1e-6;
-        let parts: Vec<Seam> = edges.iter().filter(|g| there(g.mid()) && g.v.iter().all(|v| there(v.p))).filter_map(|g| seam(&body, &uses, g)).filter(|g| g.convex).collect();
+        let parts: Vec<Seam> = edges.iter().filter(|g| there(g.mid()) && g.v.iter().all(|v| there(v.p))).filter_map(|g| seam(&body, &uses, g)).filter(|g| g.convex == late).collect();
         let whole = matches!(&parts[..], [p] if (p.e.length() - s.e.length()).abs() < 1e-6);
         if parts.is_empty() || !whole && matches!(cut, Cut::Round(a, b) if (a - b).abs() > 1e-9) {
             return None;
@@ -839,7 +1242,7 @@ fn in_turn(b: &Body, all: &[(E, Cut)]) -> Option<crate::boolean::Made> {
             let mut more = 0;
             while more < 8 {
                 let next = edges.iter().filter(|g| !g.closed() && g.v.iter().any(|v| Arc::ptr_eq(v, &at)) && !rest.iter().any(|r| Arc::ptr_eq(&r.0, g)));
-                let Some((g, q)) = next.filter_map(|g| seam(&body, &uses, g)).filter(|g| g.convex).find_map(|g| {
+                let Some((g, q)) = next.filter_map(|g| seam(&body, &uses, g)).filter(|g| g.convex == late).find_map(|g| {
                     let [x, y] = [0, 1].map(|q| was.get(&g.f[q].id).copied());
                     let it = Some(s.f[*side].id);
                     if x == it && y.is_none() { Some((g, 0)) } else if y == it && x.is_none() { Some((g, 1)) } else { None }
@@ -860,7 +1263,7 @@ fn in_turn(b: &Body, all: &[(E, Cut)]) -> Option<crate::boolean::Made> {
     let at_end = |v: &V| {
         let of = |g: &E| g.c.tangent(if Arc::ptr_eq(&g.v[0], v) { g.a } else { g.b }) * if Arc::ptr_eq(&g.v[0], v) { 1.0 } else { -1.0 };
         let last = rest.iter().find(|r| r.0.v.iter().any(|w| Arc::ptr_eq(v, w))).map(|r| &r.0)?;
-        let goes_on = edges.iter().any(|g| !Arc::ptr_eq(g, last) && !g.closed() && g.v.iter().any(|w| Arc::ptr_eq(v, w)) && of(g).dot(of(last)) < -0.999 && seam(&body, &uses, g).is_some_and(|g| g.convex));
+        let goes_on = edges.iter().any(|g| !Arc::ptr_eq(g, last) && !g.closed() && g.v.iter().any(|w| Arc::ptr_eq(v, w)) && of(g).dot(of(last)) < -0.999 && seam(&body, &uses, g).is_some_and(|g| g.convex == late));
         let new = uses[&Arc::as_ptr(last)].iter().map(|u| &body.faces[u.0]).find(|f| !was.contains_key(&f.id))?;
         let wall = || body.faces.iter().find(|f| !Arc::ptr_eq(f, new) && f.cos().any(|c| c.e.v.iter().any(|w| Arc::ptr_eq(v, w))) && f.normal(v.p).dot(new.normal(v.p)) > 0.999).cloned();
         if goes_on { None } else { wall() }
@@ -987,7 +1390,7 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
         if s.e.closed() {
             let smooth = s.e.c.tangent(s.e.a).dot(s.e.c.tangent(s.e.b)) > 0.999;
             let t = tool(&along, s.e.a, s.e.b, smooth).ok_or_else(fail)?;
-            tools.push((s.convex, up_to_walls(t, s, &walls).ok_or_else(fail)?));
+            tools.push((s.convex, up_to_walls(b, &uses, t, s, &walls).ok_or_else(fail)?));
             continue;
         }
         let mut t = [s.e.a, s.e.b];
@@ -1041,7 +1444,7 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
             {
                 if let Some(f) = wall {
                     let Cut::Round(a, b) = *cut else { unreachable!() };
-                    trims.push((f.clone(), v.p, a.max(b) * 2.0));
+                    trims.push((f.clone(), f.s.foot(v.p), a.max(b) * 2.0));
                 }
                 continue;
             }
@@ -1305,7 +1708,7 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
                     return Err(fail());
                 }
             }
-            tools.push((s.convex, up_to_walls(x, s, &walls).ok_or_else(fail)?));
+            tools.push((s.convex, up_to_walls(b, &uses, x, s, &walls).ok_or_else(fail)?));
         }
     }
     // Corners where three equal rounds meet.
@@ -1495,13 +1898,34 @@ fn runs_over(b: &Body, uses: &Uses, s: &Seam, i: usize, x: &Section) -> Result<V
 }
 
 /// The tool without what lies behind these walls.
-fn up_to_walls(mut x: Body, s: &Seam, walls: &[F]) -> Option<Body> {
+fn up_to_walls(b: &Body, uses: &Uses, mut x: Body, s: &Seam, walls: &[F]) -> Option<Body> {
     for f in walls {
-        // Not if the edge itself goes behind the wall's surface.
-        if (0..=16).map(|i| s.e.c.p(s.e.a + (s.e.b - s.e.a) * i as f64 / 16.0)).any(|p| if f.flip { f.s.sd(p) > 1e-6 } else { f.s.sd(p) < -1e-6 } == s.convex) {
-            return None;
+        let mut w = behind(f, &x.bbox())?;
+        // Where the edge itself goes behind the wall's surface, past its end,
+        // it is only what the walls beside it bound as well (a boss that
+        // stands by the edge for a part of it).
+        let along = || (0..=64).map(|i| s.e.c.p(s.e.a + (s.e.b - s.e.a) * i as f64 / 64.0));
+        if along().any(|p| if f.flip { f.s.sd(p) > 1e-6 } else { f.s.sd(p) < -1e-6 } == s.convex) {
+            if !s.convex {
+                return None;
+            }
+            let mut beside: Vec<F> = vec![];
+            for g in f.cos().filter_map(|c| seam(b, uses, &c.e)).filter(|g| g.convex) {
+                let g = if Arc::ptr_eq(&g.f[0], f) { &g.f[1] } else { &g.f[0] };
+                if !Arc::ptr_eq(g, f) && !beside.iter().any(|h| Arc::ptr_eq(h, g)) {
+                    beside.push(g.clone());
+                }
+            }
+            for g in &beside {
+                w = combine(&w, &behind(g, &x.bbox())?, Op::Common).ok()?.body;
+            }
+            if w.faces.is_empty() {
+                continue;
+            }
+            if along().any(|p| w.at(p) != Side::Out) {
+                return None;
+            }
         }
-        let w = behind(f, &x.bbox())?;
         let m = combine(&x, &w, if s.convex { Op::Cut } else { Op::Common }).ok()?.body;
         let at = s.e.mid();
         x = m.solids().into_iter().min_by(|a, b| a.nearest(at).0.distance(at).total_cmp(&b.nearest(at).0.distance(at)))?;

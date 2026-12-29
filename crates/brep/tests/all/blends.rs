@@ -350,11 +350,147 @@ fn a_round_goes_on_over_a_filled_corner() {
         assert!(m.is_valid());
         let at: Vec<String> = m.iter_face().map(|f| format!("{:.3} {:.2}", f.center(), f.area())).collect();
         assert!(!m.iter_face().any(|f| f.area() < 5.0 && f.center().distance(DVec3::new(1.0, 1.0, 10.0)) < 0.5), "{at:?}");
-        // The three, and one over each end of the fill (and where that stops).
-        assert_eq!(m.iter_face().count(), s.iter_face().count() + if round { 7 } else { 5 }, "{at:?}");
+        // The three, and one over each end of the fill, that fades.
+        assert_eq!(m.iter_face().count(), s.iter_face().count() + 5, "{at:?}");
         let k = if round { 4.0 - PI } else { 2.0 };
         let more = m.volume() - s.volume() + k * (2.0 * 38.0 - 20.0);
         assert!(more < 0.0 && more > -2.0 * k * 8.0, "{more}");
+    }
+}
+
+/// An edge that runs at a slant past a boss on one of its faces: where the
+/// boss stands nearer than the round is wide the round stops at it, and past
+/// it the round is whole again, though the edge goes on behind the line of
+/// the boss's side.
+#[test]
+fn a_round_past_a_boss_at_a_slant() {
+    let at = [DVec3::ZERO, DVec3::new(40.0, 8.0, 0.0), DVec3::new(40.0, 30.0, 0.0), DVec3::new(0.0, 30.0, 0.0)];
+    let plate = Solid::extrude(&(0..4).map(|i| Edge::line(at[i], at[(i + 1) % 4]).unwrap()).collect::<Vec<_>>(), DVec3::Z * 10.0).unwrap();
+    // Its corner is 0.2 up from the edge: at x = 20 that is at y = 4.
+    let s = Solid::from(boolean::combine(plate.body(), &make::block(DVec3::new(10.0, 4.2, 10.0), DVec3::new(20.0, 20.0, 16.0)), boolean::Op::Join).unwrap().body).clean().unwrap();
+    let e = picked(&s, &|e| mid(e).distance(DVec3::new(20.0, 4.0, 10.0)) < 1e-6);
+    assert_eq!(e.len(), 1);
+    let long = DVec3::new(40.0, 8.0, 0.0).length();
+    // How far in the round goes and how deep it is there; its ends are where
+    // the plate's sides cut it: at a slant, the same as much more as less.
+    let slope = (1.0f64 + 0.04).sqrt();
+    for r in [0.1, 0.5, 1.0, 2.0] {
+        let m = s.fillet_edges(r, &e).unwrap_or_else(|e| panic!("{r}: {e}"));
+        let bare = plate.fillet_edges(r, &picked(&plate, &|e| mid(e).distance(DVec3::new(20.0, 4.0, 10.0)) < 1e-6)).unwrap();
+        // What the boss keeps: over its foot, up to the plate's top.
+        let n = 2000;
+        let kept: f64 = (0..n).map(|i| {
+            let x = 10.0 + 10.0 * (i as f64 + 0.5) / n as f64;
+            (0..n).map(|j| {
+                let y = 4.2 + 3.0 * (j as f64 + 0.5) / n as f64;
+                let d = (y - x * 0.2) / slope;
+                if d < r { r - (r * r - (r - d) * (r - d)).sqrt() } else { 0.0 }
+            }).sum::<f64>()
+        }).sum::<f64>() * 10.0 * 3.0 / (n * n) as f64;
+        let (got, want) = (s.volume() - m.volume(), plate.volume() - bare.volume() - kept);
+        assert!(m.is_valid() && (got - want).abs() < 2e-3 * want, "{r}: {got}, not {want} of {long}");
+        mesh_volume(m.body(), "past a boss");
+    }
+}
+
+/// The same where the post leans, so that its foot is no circle but an
+/// ellipse: a smooth face, and no crumbs. And the same of what is left of a
+/// block when that is taken from it, which must lose what the other gains.
+#[test]
+fn a_fill_that_fades_round_a_leaning_bend() {
+    let floor = make::block(DVec3::new(-40.0, -40.0, -10.0), DVec3::new(60.0, 60.0, 0.0));
+    let all = make::block(DVec3::new(-40.0, -40.0, -10.0), DVec3::new(60.0, 60.0, 40.0));
+    let mut bad = vec![];
+    for lean in [-12.0, -6.0, 6.0, 12.0] {
+        // Its side over the x axis stands upright; the edge up its corner leans
+        // along that.
+        let c = [DVec3::ZERO, DVec3::X * 30.0, DVec3::new(30.0, 20.0, 0.0), DVec3::Y * 20.0].map(|p| p - DVec3::new(lean, 0.0, 20.0));
+        let post = Solid::extrude(&(0..4).map(|i| Edge::line(c[i], c[(i + 1) % 4]).unwrap()).collect::<Vec<_>>(), DVec3::new(lean, 0.0, 20.0) * 2.0).unwrap();
+        let post = Solid::from(boolean::combine(post.body(), &make::block(DVec3::new(-60.0, -60.0, -5.0), DVec3::new(60.0, 60.0, 20.0)), boolean::Op::Common).unwrap().body);
+        let s = Solid::from(boolean::combine(&floor, post.body(), boolean::Op::Join).unwrap().body).clean().unwrap();
+        let hollow = Solid::from(boolean::combine(&all, s.body(), boolean::Op::Cut).unwrap().body).clean().unwrap();
+        for r in [1.0, 2.0] {
+            let mut moved = vec![];
+            for (s, solid) in [(&s, true), (&hollow, false)] {
+                let name = format!("{lean} {r} {solid}");
+                let e = picked(s, &|e| { let m = mid(e); m.distance(DVec3::new(lean * 0.5, 0.0, 10.0)) < 1e-6 || m.distance(DVec3::X * 15.0) < 1e-6 });
+                assert_eq!(e.len(), 2, "{name}");
+                let m = match s.fillet_edges(r, &e) { Ok(m) => m.clean().unwrap(), Err(e) => { bad.push(format!("{name}: {e}")); continue } };
+                if !m.is_valid() {
+                    bad.push(format!("{name}: not sound"));
+                }
+                let got = m.iter_face().count() as i64 - s.iter_face().count() as i64;
+                if got != 3 {
+                    bad.push(format!("{name}: {got} more faces and not 3"));
+                }
+                mesh_volume_but(&m.body().clone(), &name, 2e-2);
+                moved.push(m.volume() - s.volume());
+            }
+            if let [x, y] = moved[..] && (x + y).abs() > 1e-4 {
+                bad.push(format!("{lean} {r}: {x} and {y}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// What is filled in or cut along an inner edge ends in the walls it runs to:
+/// one face more, and no small piece left on its own at either end.
+#[test]
+fn a_fill_is_one_with_the_walls_at_its_ends() {
+    let l = make::block(DVec3::ZERO, DVec3::new(30.0, 20.0, 5.0));
+    let s = Solid::from(boolean::combine(&l, &make::block(DVec3::ZERO, DVec3::new(5.0, 20.0, 25.0)), boolean::Op::Join).unwrap().body).clean().unwrap();
+    let e = picked(&s, &|e| mid(e).distance(DVec3::new(5.0, 10.0, 5.0)) < 1e-6);
+    assert_eq!((s.iter_face().count(), e.len()), (8, 1));
+    for (m, more) in [(s.fillet_edges(2.0, &e).unwrap(), 4.0 - std::f64::consts::PI), (s.chamfer_edges(2.0, &e).unwrap(), 2.0)] {
+        assert!(m.is_valid());
+        assert_eq!(m.iter_face().count(), 9);
+        assert!((m.volume() - s.volume() - more * 20.0).abs() < 1e-6);
+    }
+}
+
+/// A wall's upright edge rounded and the foot of one side of it filled in, the
+/// foot of the other left sharp: the fill fades round the bend, with no flat
+/// end. And the same of what is left of a block when that is taken from it.
+#[test]
+fn a_fill_that_fades_round_a_bend() {
+    let floor = make::block(DVec3::new(-30.0, -30.0, -10.0), DVec3::new(30.0, 30.0, 0.0));
+    let all = make::block(DVec3::new(-30.0, -30.0, -10.0), DVec3::new(30.0, 30.0, 40.0));
+    for turn in [60.0f64, 90.0, 120.0] {
+        // A post with one edge up the z axis, its sides this far from straight on.
+        let a = (180.0 - turn).to_radians();
+        let far = [DVec3::X * 20.0, DVec3::new(a.cos(), a.sin(), 0.0) * 20.0];
+        let c = [DVec3::ZERO, far[0], far[0] + DVec3::Y * far[1].y, far[1]];
+        let post = Solid::extrude(&(0..4).map(|i| Edge::line(c[i], c[(i + 1) % 4]).unwrap()).collect::<Vec<_>>(), DVec3::Z * 20.0).unwrap();
+        let s = Solid::from(boolean::combine(&floor, post.body(), boolean::Op::Join).unwrap().body).clean().unwrap();
+        let hollow = Solid::from(boolean::combine(&all, s.body(), boolean::Op::Cut).unwrap().body).clean().unwrap();
+        for (r, solid) in [(2.0, true), (3.0, true), (2.0, false)] {
+            let s = if solid { &s } else { &hollow };
+            let e = picked(s, &|e| { let m = mid(e); m.distance(DVec3::Z * 10.0) < 1e-6 || m.distance(DVec3::X * 10.0) < 1e-6 });
+            assert_eq!(e.len(), 2);
+            let m = s.fillet_edges(r, &e).unwrap_or_else(|e| panic!("{turn} {r}: {e}")).clean().unwrap();
+            let name = format!("{turn} {r} {solid}");
+            assert!(m.is_valid(), "{name}");
+            // The two, and the one between them.
+            let at: Vec<String> = m.iter_face().map(|f| format!("{:.3} {:.3}", f.center(), f.area())).collect();
+            assert_eq!(m.iter_face().count(), s.iter_face().count() + 3, "{name} {at:?}");
+            // What the round takes off, what the fill puts in along its side
+            // from the bend on, and the fading bit: at each angle that much of
+            // a square, and as far out as its middle is.
+            let t = turn.to_radians();
+            let k = 1.0 - PI / 4.0;
+            let off = r * r * ((t / 2.0).tan() - t / 2.0) * 20.0;
+            let along = r * r * k * (20.0 - r * (t / 2.0).tan());
+            let out = bit(1.0).1;
+            let n = 4000;
+            let bend: f64 = (0..n).map(|i| { let q = r * (((i as f64 + 0.5) / n as f64 * t).cos() - t.cos()) / (1.0 - t.cos()); k * q * q * (r + out * q) * t / n as f64 }).sum();
+            let want = (along + bend - off) * if solid { 1.0 } else { -1.0 };
+            let got = m.volume() - s.volume();
+            assert!((got - want).abs() < 1e-5 * want.abs().max(1.0), "{name}: {got} and not {want}");
+            let body = m.body().clone();
+            // (Slivers at the point it comes to.)
+            mesh_volume_but(&body, &name, 2e-2);
+        }
     }
 }
 

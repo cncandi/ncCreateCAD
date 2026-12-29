@@ -3821,12 +3821,13 @@ fn feature_values_are_offered_again() {
     r.block();
     // The block was extruded 10 mm, the default: offered as it was.
     let base = r.cad().doc.features[0].id;
-    let made = FeatureKind::Extrude { sketch: base, cut: false, params: ExtrudeParams { depth: 5.0, end: EndCondition::MidPlane, draft_deg: 2.0, ..Default::default() } };
+    let made = FeatureKind::Extrude { sketch: base, cut: false, params: ExtrudeParams { depth: 5.0, end: EndCondition::MidPlane, draft_deg: 2.0, merge: false, ..Default::default() } };
     crate::remember::keep(CadCmd::ExtrudeBoss, &made);
     commands::start_command(r.cad(), CadCmd::ExtrudeBoss);
     let FeatureKind::Extrude { sketch, params, .. } = r.cad().pm.as_ref().unwrap().draft.clone() else { panic!() };
     assert_eq!(sketch, commands::NO_SKETCH, "the sketch is picked anew");
     assert_eq!((params.depth, params.end, params.draft_deg), (5.0, EndCondition::MidPlane, 2.0));
+    assert!(params.merge, "Merge result starts on each time");
     commands::cancel_pm(r.cad());
     // Up To Surface needs its surface picked: not offered.
     let up = FeatureKind::Extrude { sketch: base, cut: true, params: ExtrudeParams { depth: 7.0, end: EndCondition::UpToSurface, ..Default::default() } };

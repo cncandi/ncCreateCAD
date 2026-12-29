@@ -11,6 +11,12 @@ pub const FINE: Fine = Fine { chord: 0.002, angle: 0.15, relative: true };
 
 /// Volume of the triangles; panics unless every side of one is shared.
 pub fn mesh_volume(b: &Body, name: &str) -> f64 {
+    mesh_volume_but(b, name, 0.0)
+}
+
+/// The same, but a sliver (its points all but on one line) may lean the wrong
+/// way: `slack` is how high it may stand, as a part of its sides.
+pub fn mesh_volume_but(b: &Body, name: &str, slack: f64) -> f64 {
     let mut ids: HashMap<[u64; 3], usize> = HashMap::new();
     let mut sides: HashMap<(usize, usize), i32> = HashMap::new();
     let mut v = 0.0;
@@ -21,7 +27,7 @@ pub fn mesh_volume(b: &Body, name: &str) -> f64 {
             let p = k.map(|i| t.p[i as usize]);
             let n = t.n[k[0] as usize] + t.n[k[1] as usize] + t.n[k[2] as usize];
             let c = (p[1] - p[0]).cross(p[2] - p[0]);
-            assert!(c.dot(n) > -1e-9, "{name}: a triangle looks the wrong way by {} {p:?} {:?}", c.dot(n), f.s);
+            assert!(c.dot(n) > -1e-9 - slack * 3.0 * (p[1] - p[0]).length() * (p[2] - p[0]).length(), "{name}: a triangle looks the wrong way by {} {p:?} {:?}", c.dot(n), f.s);
             v += p[0].dot(p[1].cross(p[2])) / 6.0;
             let i = p.map(|p| {
                 let n = ids.len();

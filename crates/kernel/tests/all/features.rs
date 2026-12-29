@@ -809,3 +809,27 @@ fn triangles_as_fine_as_asked() {
     }
     assert!(k.mesh_fine(&[], 0.1).unwrap().is_empty());
 }
+
+/// Issue 39: a disc on another, drawn on its face or the other way from the
+/// same plane, in the middle or not: they are one body, and the round at the
+/// foot of the upper one fills the corner in; it does not cut into its rim.
+#[test] fn a_fillet_at_the_foot_of_a_disc_on_a_disc() {
+    for (x, reverse, how) in [(0., false, "middle, on the face"), (12., false, "aside, on the face"), (0., true, "middle, from the plane"), (12., true, "aside, from the plane")] {
+        let mut d = Document::new("t");
+        let s = sketch(&mut d, circle(0., 0., 40.), PlaneRef::Std(StdPlane::Front));
+        d.add_feature(FeatureKind::Extrude { sketch: s, cut: false, params: Default::default() });
+        let (on, z) = if reverse { (PlaneRef::Std(StdPlane::Front), 0.) } else { (PlaneRef::Face(top()), 10.) };
+        let s = sketch(&mut d, circle(x, 0., 18.), on);
+        d.add_feature(FeatureKind::Extrude { sketch: s, cut: false, params: ExtrudeParams { reverse, ..Default::default() } });
+        let was = build(&d);
+        assert_eq!(was.bodies.len(), 1, "{how}");
+        let mut at = was.edges.iter().filter(|e| e.points.iter().all(|p| (p.z - z).abs() < 1e-6 && (p.truncate().distance(DVec2::new(x, 0.)) - 18.).abs() < 1e-3));
+        let e = at.next().expect(how);
+        assert!(at.next().is_none(), "{how}");
+        let r = 3.;
+        d.add_feature(FeatureKind::Fillet { radius: r, edges: vec![e.edge_ref()], faces: vec![], more: Default::default() });
+        // (By Pappus: the square of the corner less the quarter disc in it.)
+        let fill = 2. * PI * (r * r * (18. + r / 2.) - PI * r * r / 4. * (18. + r - 4. * r / (3. * PI)));
+        vol(&d, was.volume + fill);
+    }
+}

@@ -140,8 +140,10 @@ fn round_leaves_no_floating_fill() {
     let r = s.fillet_edges(0.5, &edges).unwrap();
     assert!(r.is_valid());
     assert_eq!(r.body().shells().len(), 1, "pieces of filling left beside it");
-    // As much as before, with what the rounds take off and fill in.
-    assert!((r.volume() - s.volume() + 4.0).abs() < 0.01, "{}", r.volume() - s.volume());
+    // What the rounds take off and fill in: 4.000 if they went round the two
+    // bends of 61.4 degrees at their full size, less 0.0178 for each where the
+    // round fades there (summed over the angle).
+    assert!((r.volume() - s.volume() + 3.9643).abs() < 0.001, "{}", r.volume() - s.volume());
 }
 
 /// One shell that runs through itself: a four-sided outline whose sides

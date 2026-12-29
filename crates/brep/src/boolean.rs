@@ -1725,6 +1725,8 @@ pub fn combine(a: &Body, b: &Body, op: Op) -> Res<Made> {
         return Ok(m);
     }
     let mut why = String::new();
+    // What came nearest, if nothing closes: with the fewest edges open.
+    let mut nearly: Option<(usize, Made)> = None;
     let mut tols = vec![ON, 2e-5, 1e-6, 1e-4];
     let mut n = 0;
     while n < tols.len() {
@@ -1755,11 +1757,20 @@ pub fn combine(a: &Body, b: &Body, op: Op) -> Res<Made> {
         match sound(&m.body).and_then(|_| likely(a, b, op, &m.body)) {
             Ok(()) => return Ok(if op == Op::Cut && a.closed() { swept(m) } else { m }),
             Err(e) => {
+                let open = m.body.uses().values().filter(|u| u.len() % 2 == 1).count();
+                if (1..=40).contains(&open) && nearly.as_ref().is_none_or(|x| open < x.0) {
+                    nearly = Some((open, m));
+                }
                 if why.is_empty() {
                     why = e;
                 }
             }
         }
+    }
+    if let Some(m) = nearly.and_then(|x| threads(x.1))
+        && sound(&m.body).and_then(|_| likely(a, b, op, &m.body)).is_ok()
+    {
+        return Ok(if op == Op::Cut && a.closed() { swept(m) } else { m });
     }
     Err(why)
 }
@@ -1861,6 +1872,59 @@ fn zipped(mut m: Made) -> Made {
         }
     }
     m
+}
+
+/// So narrow (mm) is a gap that only two cuts ending beside each other leave.
+const THREAD: f64 = 2e-3;
+
+/// Gaps no wider than a thread, there where a cut and an edge run into each
+/// other at so small an angle that the piece between them was lost, closed:
+/// each by a face on the surface beside it. `None` if anything else is open.
+fn threads(mut m: Made) -> Option<Made> {
+    let uses = m.body.uses();
+    // What the missing faces go along, and which faces are beside that.
+    // (One where the body touches itself has three there, and lacks a fourth.)
+    let lacks = |u: &Vec<(usize, usize, usize)>| {
+        let way: i32 = u.iter().map(|u| if m.body.co(*u).fwd { 1 } else { -1 }).sum();
+        (way.abs() == 1).then(|| u.iter().find(|u| m.body.co(**u).fwd == (way > 0)).map(|u| (m.body.co(*u).back(), u.0)))?
+    };
+    let mut open: Vec<(Co, usize)> = uses.values().filter(|u| u.len() % 2 == 1).map(lacks).collect::<Option<_>>()?;
+    open.sort_by_key(|x| x.0.e.id);
+    let same = |a: &V, b: &V| Arc::ptr_eq(a, b) || a.p.distance(b.p) < 1e-9;
+    let mut new: Vec<(F, u64)> = vec![];
+    while let Some(first) = open.pop() {
+        let mut l = vec![first];
+        while !same(l[l.len() - 1].0.to(), l[0].0.from()) {
+            let mut next = (0..open.len()).filter(|i| same(open[*i].0.from(), l[l.len() - 1].0.to()));
+            let i = next.next()?;
+            // (Two ways on: which belongs to which cannot be told.)
+            if next.next().is_some() {
+                return None;
+            }
+            l.push(open.swap_remove(i));
+        }
+        let points: Vec<DVec3> = l.iter().flat_map(|(c, _)| (0..=8).map(|k| c.e.c.p(c.e.a + (c.e.b - c.e.a) * k as f64 / 8.0))).collect();
+        // All of it lies along its longest edge.
+        let long = &l.iter().max_by(|x, y| x.0.e.length().total_cmp(&y.0.e.length()))?.0.e;
+        if l.len() < 2 || long.closed() || points.iter().any(|p| long.near(*p).1 > THREAD) {
+            return None;
+        }
+        let off = |i: usize| points.iter().map(|p| m.body.faces[i].s.sd(*p).abs()).fold(0.0, f64::max);
+        let (at, far) = l.iter().map(|x| (x.1, off(x.1))).min_by(|x, y| x.1.total_cmp(&y.1))?;
+        if far > 2e-5 {
+            return None;
+        }
+        let (s, was) = (m.body.faces[at].s.clone(), m.body.faces[at].id);
+        let l: Loop = l.into_iter().map(|x| x.0).collect();
+        let f = [m.body.faces[at].flip, !m.body.faces[at].flip].map(|flip| face(s.clone(), flip, vec![l.clone()])).into_iter().find(|f| f.props().area() > 0.0)?;
+        new.push((f, was));
+    }
+    for (f, was) in new {
+        let more: Vec<[u64; 2]> = m.from.iter().filter(|x| x[0] == was).map(|x| [f.id, x[1]]).collect();
+        m.from.extend(more);
+        m.body.faces.push(f);
+    }
+    Some(m)
 }
 
 /// Does it hold no more than it can, and no less?
