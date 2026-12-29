@@ -389,6 +389,7 @@ pub enum ExtraKind {
     TabSlot,
     SweptFlange,
     ClosedCorner,
+    SheetGusset,
     Unfold,
     Fold,
     ConvertSheet,
@@ -524,6 +525,63 @@ pub struct GussetHow {
     /// Chamfer: the inner corner cut off, for a weld bead.
     #[serde(default)]
     pub chamfer: Option<f64>,
+    /// Tabs on both sides, and slots for them in the bodies it stands on.
+    #[serde(default)]
+    pub tabs: Option<GussetTabs>,
+}
+
+/// Tabs that hold a gusset in place: so many on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GussetTabs {
+    pub count: f64,
+    pub length: f64,
+    /// Zero: as high as the wall is thick.
+    pub height: f64,
+    /// Around each tab, in its slot.
+    pub clearance: f64,
+    /// The slots go through the wall, else only as deep as the tabs.
+    pub through: bool,
+}
+
+impl Default for GussetTabs {
+    fn default() -> Self {
+        GussetTabs { count: 1.0, length: 15.0, height: 0.0, clearance: 0.1, through: true }
+    }
+}
+
+/// How a gusset pressed over a bend of a sheet is made.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SheetGussetHow {
+    /// Where it is along the bend.
+    pub at: GussetAt,
+    pub offset: f64,
+    /// So many along the bend, their middles so far apart.
+    pub count: f64,
+    pub spacing: f64,
+    /// Indent depth: from the sharp inner corner to the ridge, which leans
+    /// alike on both flanges. (None: by the profile dimensions.)
+    pub depth: Option<f64>,
+    /// Along the two flanges, from the sharp inner corner.
+    pub d1: f64,
+    pub d2: f64,
+    /// Flat gusset: with a flat ridge, its edges rounded so much. (None: a
+    /// rounded gusset.)
+    pub flat: Option<f64>,
+    /// Over all, at the ridge.
+    pub width: f64,
+    /// None: as thick as the sheet.
+    pub thickness: Option<f64>,
+    /// Side face draft.
+    pub draft_deg: Option<f64>,
+    /// Rounds where it meets the flanges: inside the bend, and outside.
+    pub inner_fillet: Option<f64>,
+    pub outer_fillet: Option<f64>,
+}
+
+impl Default for SheetGussetHow {
+    fn default() -> Self {
+        SheetGussetHow { at: GussetAt::Middle, offset: 0.0, count: 1.0, spacing: 40.0, depth: Some(10.0), d1: 15.0, d2: 15.0, flat: None, width: 8.0, thickness: None, draft_deg: None, inner_fillet: None, outer_fillet: None }
+    }
 }
 
 /// The corners of an end cap cut off by so much, or rounded.
@@ -985,6 +1043,9 @@ pub enum Extra {
     /// Sheet metal: flanges beside the picked faces run on to the flanges
     /// they meet at a corner, `gap` apart.
     ClosedCorner { faces: Vec<FaceRef>, gap: f64 },
+    /// A gusset pressed into a sheet over a bend, between the flat faces on
+    /// its two sides.
+    SheetGusset { faces: [Option<FaceRef>; 2], how: SheetGussetHow },
     /// Bends laid flat, so that cuts can be made across them, and folded
     /// again by Fold: those of the round faces, or all of them. The flat of
     /// `fixed` stays where it is.
@@ -1138,6 +1199,7 @@ impl ExtraKind {
             ExtraKind::TabSlot => "Tab and Slot",
             ExtraKind::SweptFlange => "Swept Flange",
             ExtraKind::ClosedCorner => "Closed Corner",
+            ExtraKind::SheetGusset => "Sheet Metal Gusset",
             ExtraKind::Unfold => "Unfold",
             ExtraKind::Fold => "Fold",
             ExtraKind::ConvertSheet => "Convert to Sheet Metal",
@@ -1211,6 +1273,7 @@ impl ExtraKind {
             ExtraKind::TabSlot => Extra::TabSlot { edge: None, face: None, count: 2.0, length: 10.0, height: 0.0, clearance: 0.1, through: true },
             ExtraKind::SweptFlange => Extra::SweptFlange { sketch: NONE, edges: vec![], radius: None, place: FlangePlace::MaterialInside, reverse: false },
             ExtraKind::ClosedCorner => Extra::ClosedCorner { faces: vec![], gap: 0.1 },
+            ExtraKind::SheetGusset => Extra::SheetGusset { faces: [None, None], how: Default::default() },
             ExtraKind::Unfold => Extra::Unfold { fixed: None, bends: vec![] },
             ExtraKind::Fold => Extra::Fold { fixed: None },
             ExtraKind::TablePattern => Extra::TablePattern { features: vec![], bodies: vec![], coords: None, points: vec![] },
@@ -1288,6 +1351,7 @@ impl Extra {
             Extra::TabSlot { .. } => ExtraKind::TabSlot,
             Extra::SweptFlange { .. } => ExtraKind::SweptFlange,
             Extra::ClosedCorner { .. } => ExtraKind::ClosedCorner,
+            Extra::SheetGusset { .. } => ExtraKind::SheetGusset,
             Extra::Unfold { .. } => ExtraKind::Unfold,
             Extra::Fold { .. } => ExtraKind::Fold,
             Extra::TablePattern { .. } => ExtraKind::TablePattern,
@@ -1490,6 +1554,14 @@ impl Extra {
             Extra::Dome { height, .. } => vec![("Distance", height)],
             Extra::TabSlot { count, length, height, clearance, .. } => vec![("Instances", count), ("Tab Length", length), ("Tab Height", height), ("Clearance", clearance)],
             Extra::ClosedCorner { gap, .. } => vec![("Gap", gap)],
+            Extra::SheetGusset { how, .. } => {
+                let mut v = vec![("Width", &mut how.width)];
+                match &mut how.depth {
+                    Some(d) => v.push(("Indent Depth", d)),
+                    None => v.extend([("D1", &mut how.d1), ("D2", &mut how.d2)]),
+                }
+                v
+            }
             Extra::ConvertSheet { radius, k, gap, .. } => vec![("Bend Radius", radius), ("K-Factor", k), ("Rip Gap", gap)],
             _ => vec![],
         }
@@ -1499,7 +1571,7 @@ impl Extra {
     /// only there when it is switched on.
     pub fn all_numbers(&mut self) -> Vec<(usize, &'static str, &mut f64)> {
         let more = match self {
-            Extra::EdgeFlange { .. } | Extra::SketchedBend { .. } | Extra::Jog { .. } | Extra::Form { .. } | Extra::LoftedBend { .. } | Extra::Flex { .. } => true,
+            Extra::EdgeFlange { .. } | Extra::SketchedBend { .. } | Extra::Jog { .. } | Extra::Form { .. } | Extra::LoftedBend { .. } | Extra::Flex { .. } | Extra::Gusset { .. } | Extra::SheetGusset { .. } => true,
             Extra::Surf(s) => s.op == SurfOp::Freeform,
             _ => false,
         };
@@ -1520,6 +1592,25 @@ impl Extra {
             Extra::Jog { offset, angle_deg, radius, .. } => {
                 out.extend([(1, "Offset", offset), (2, "Angle", angle_deg)]);
                 out.extend(radius.as_mut().map(|r| (21, "Bend Radius", r)));
+            }
+            Extra::Gusset { d1, d2, thickness, how, .. } => {
+                out.extend([(1, "D1", d1), (2, "D2", d2), (3, "Thickness", thickness), (21, "Offset", &mut how.offset)]);
+                if let Some(t) = &mut how.tabs {
+                    out.extend([(22, "Tabs", &mut t.count), (23, "Tab Length", &mut t.length), (24, "Tab Height", &mut t.height), (25, "Clearance", &mut t.clearance)]);
+                }
+            }
+            Extra::SheetGusset { how, .. } => {
+                out.push((1, "Width", &mut how.width));
+                match &mut how.depth {
+                    Some(d) => out.push((2, "Indent Depth", d)),
+                    None => out.extend([(3, "D1", &mut how.d1), (4, "D2", &mut how.d2)]),
+                }
+                out.extend([(21, "Offset", &mut how.offset), (22, "Instances", &mut how.count), (23, "Spacing", &mut how.spacing)]);
+                out.extend(how.thickness.as_mut().map(|v| (24, "Thickness", v)));
+                out.extend(how.draft_deg.as_mut().map(|v| (25, "Draft", v)));
+                out.extend(how.flat.as_mut().map(|v| (26, "Edge Fillet", v)));
+                out.extend(how.inner_fillet.as_mut().map(|v| (27, "Inner Fillet", v)));
+                out.extend(how.outer_fillet.as_mut().map(|v| (28, "Outer Fillet", v)));
             }
             Extra::Form { length, width, height, angle_deg, .. } => out.extend([(1, "Length", length), (2, "Width", width), (3, "Height", height), (21, "Angle", angle_deg)]),
             Extra::LoftedBend { thickness, radius, gap, k, facets, .. } => out.extend([(1, "Thickness", thickness), (2, "Bend Radius", radius), (3, "Gap", gap), (21, "K-Factor", k), (22, "Per quarter", facets)]),
@@ -1597,7 +1688,7 @@ impl Extra {
                 }
                 return v;
             }
-            Extra::Gusset { faces, .. } => return faces.iter().flatten().copied().collect(),
+            Extra::Gusset { faces, .. } | Extra::SheetGusset { faces, .. } => return faces.iter().flatten().copied().collect(),
             Extra::Dome { faces, .. } | Extra::ClosedCorner { faces, .. } => return faces.clone(),
             Extra::Unfold { fixed, bends } => return fixed.iter().chain(bends).copied().collect(),
             Extra::Fold { fixed } => return fixed.iter().copied().collect(),
@@ -1666,7 +1757,7 @@ impl Extra {
             Extra::CoordSys { origin, .. } => origin.is_none(),
             Extra::Member { sketches, .. } => sketches.is_empty(),
             Extra::TrimExtend { bodies, boundary, how } => bodies.is_empty() || (boundary.is_none() && how.tools.is_empty()),
-            Extra::Gusset { faces, .. } => faces.iter().any(|f| f.is_none()),
+            Extra::Gusset { faces, .. } | Extra::SheetGusset { faces, .. } => faces.iter().any(|f| f.is_none()),
             Extra::EndCap { face, .. } => face.is_none(),
             Extra::Sketch3d { pts, sketch, .. } => match sketch {
                 Some(s) => !s.has_path(),

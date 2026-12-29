@@ -100,7 +100,7 @@ pub fn clean_if(b: &Body, may: &dyn Fn(&F, &F) -> bool) -> (Body, Vec<[u64; 2]>)
     let b = Body::new(faces);
     let mut b = b;
     for bits in [false, true] {
-        let (c, renamed) = edges(&b, bits);
+        let (c, renamed) = edges(&b, bits, &|_| false);
         b = c;
         for f in &mut from {
             if let Some(k) = renamed.get(&f[0]) {
@@ -158,11 +158,68 @@ fn bits_of_one(run: &[(usize, bool)], es: &[E], v0: &V, v1: &V) -> Option<E> {
     ((e.length() - whole).abs() < 1e-3 * whole + TOL && p.iter().all(|p| e.near(*p).1 < ON)).then_some(e)
 }
 
-/// `bits`: only what is to go through `bits_of_one`.
-pub(crate) fn edges(b: &Body, bits: bool) -> (Body, HashMap<u64, u64>) {
+/// One smooth curve that lies in bits between the same two faces: drawn through
+/// all of them, where that stays on the bits.
+fn curve_of_bits(run: &[(usize, bool)], es: &[E], v0: &V, v1: &V) -> Option<E> {
+    use crate::nurbs::{End, Spline, slopes};
+    if Arc::ptr_eq(v0, v1) {
+        return None;
+    }
+    // Along all of them by length: where that is.
+    let mut ends = vec![0.0];
+    for x in run {
+        ends.push(ends[ends.len() - 1] + es[x.0].length());
+    }
+    let whole = ends[ends.len() - 1];
+    let at = |s: f64| {
+        let k = ends.partition_point(|e| *e <= s).clamp(1, run.len()) - 1;
+        let (e, d) = (&es[run[k].0], run[k].1);
+        let long = ends[k + 1] - ends[k];
+        let want = if d { s - ends[k] } else { ends[k + 1] - s };
+        let mut x = e.a + (e.b - e.a) * want / long;
+        for _ in 0..8 {
+            let by = (want - e.c.length(e.a, x)) / e.c.eval(x)[1].length();
+            x = (x + by).clamp(e.a, e.b);
+            if by.abs() < 1e-10 * (1.0 + (e.b - e.a)) {
+                break;
+            }
+        }
+        e.c.p(x)
+    };
+    let mut t: Vec<f64> = (0..=8).map(|i| whole * i as f64 / 8.0).collect();
+    let mut p: Vec<DVec3> = t.iter().map(|s| at(*s)).collect();
+    (p[0], p[8]) = (v0.p, v1.p);
+    // More of them where it strays.
+    for _ in 0..12 {
+        let s = Spline::hermite(&t, &p, &slopes(&t, &p, End::NotAKnot)?);
+        let off = |x: f64| { let q = at(x); (s.eval(x)[0].distance(q), x, q) };
+        let more: Vec<(f64, f64, DVec3)> = t.windows(2).filter_map(|w| {
+            let x: Vec<_> = [0.5, 0.21, 0.83].iter().map(|k| off(w[0] + (w[1] - w[0]) * k)).collect();
+            x.iter().any(|x| x.0 > 5e-7).then_some(x[0])
+        }).collect();
+        if more.is_empty() {
+            let e = edge(Curve::Spline(s), 0.0, whole, v0.clone(), v1.clone());
+            let near = run.iter().all(|x| (0..5).all(|k| { let e1 = &es[x.0]; e.near(e1.c.p(e1.a + (e1.b - e1.a) * k as f64 / 4.0)).1 < TOL }));
+            return near.then_some(e);
+        }
+        for (_, x, q) in more {
+            let i = t.partition_point(|y| *y < x);
+            t.insert(i, x);
+            p.insert(i, q);
+        }
+        if t.len() > 400 {
+            break;
+        }
+    }
+    None
+}
+
+/// `bits`: only what is to go through `bits_of_one`, and beside faces that are
+/// `new` through `curve_of_bits`.
+pub(crate) fn edges(b: &Body, bits: bool, new_face: &dyn Fn(&F) -> bool) -> (Body, HashMap<u64, u64>) {
     // The edges at each point; only those between the same faces join.
     let es = b.edges();
-    if bits && es.iter().filter(|e| e.length() < 0.02).count() < 2 {
+    if bits && es.iter().filter(|e| e.length() < 0.02).count() < 2 && !b.faces.iter().any(new_face) {
         return (b.clone(), HashMap::default());
     }
     let mut at: HashMap<*const Vert, Vec<usize>> = HashMap::default();
@@ -182,7 +239,7 @@ pub(crate) fn edges(b: &Body, bits: bool) -> (Body, HashMap<u64, u64>) {
     for (v, l) in &at {
         if let [i, j] = l[..] {
             let (e, f) = (&es[i], &es[j]);
-            if (if bits { smooth(e, f, *v) } else { goes_on(e, f, end_point(e, *v)) }) && faces_of(e) == faces_of(f) {
+            if (if bits { smooth(e, f, *v) || flows(e, f, *v) && faces_of(e).iter().any(|i| new_face(&b.faces[*i])) } else { goes_on(e, f, end_point(e, *v)) }) && faces_of(e) == faces_of(f) {
                 joins.insert(*v, (i, j));
             }
         }
@@ -220,7 +277,7 @@ pub(crate) fn edges(b: &Body, bits: bool) -> (Body, HashMap<u64, u64>) {
         let last = run[run.len() - 1];
         let v1 = es[last.0].v[last.1 as usize].clone();
         let e = match &first.c {
-            _ if bits => match bits_of_one(&run, &es, &v0, &v1) {
+            _ if bits => match bits_of_one(&run, &es, &v0, &v1).or_else(|| if faces_of(first).iter().any(|i| new_face(&b.faces[*i])) { curve_of_bits(&run, &es, &v0, &v1) } else { None }) {
                 Some(e) => e,
                 None => continue,
             },
@@ -279,6 +336,12 @@ pub(crate) fn edges(b: &Body, bits: bool) -> (Body, HashMap<u64, u64>) {
 fn smooth(e: &E, f: &E, v: *const Vert) -> bool {
     let away = |g: &E| if Arc::as_ptr(&g.v[0]) == v { g.c.tangent(g.a) } else { -g.c.tangent(g.b) };
     e.length().min(f.length()) < 0.02 && away(e).normalize_or_zero().dot(away(f).normalize_or_zero()) < -0.9
+}
+
+/// Do they go on in each other there without a bend?
+fn flows(e: &E, f: &E, v: *const Vert) -> bool {
+    let away = |g: &E| if Arc::as_ptr(&g.v[0]) == v { g.c.tangent(g.a) } else { -g.c.tangent(g.b) };
+    away(e).normalize_or_zero().dot(away(f).normalize_or_zero()) < -1.0 + 1e-4
 }
 
 /// The point of an edge's end that is this vertex.

@@ -804,7 +804,7 @@ pub fn pick(cad: &mut Cad, s: Sel, slot: u8) -> bool {
             }
             None => false,
         },
-        Extra::Gusset { faces, .. } => match face.as_ref().filter(|i| i.planar) {
+        Extra::Gusset { faces, .. } | Extra::SheetGusset { faces, .. } => match face.as_ref().filter(|i| i.planar) {
             Some(i) => {
                 let k = if slot == 0 { 0 } else { 1 };
                 faces[k] = Some(i.face_ref());
@@ -1077,7 +1077,7 @@ fn drop_item(e: &mut Extra, slot: u8, r: Removed) {
             1 if how.corner == TrimCorner::Trim => *boundary = None,
             _ => r.from(&mut how.tools),
         },
-        Extra::Gusset { faces, .. } => faces[if slot == 0 { 0 } else { 1 }] = None,
+        Extra::Gusset { faces, .. } | Extra::SheetGusset { faces, .. } => faces[if slot == 0 { 0 } else { 1 }] = None,
         Extra::WeldBead { faces1, faces2, .. } => r.from(if slot == 0 { faces1 } else { faces2 }),
         Extra::EndCap { face, .. } | Extra::MountingBoss { face, .. } | Extra::SnapHook { face, .. } | Extra::Vent { face, .. } | Extra::LipGroove { face, .. } => *face = None,
         // The box is emptied; those after it move up.
@@ -1216,7 +1216,7 @@ fn item_sel(cad: &Cad, e: &Extra, slot: u8, i: usize) -> Option<Sel> {
         Extra::Draft { faces, .. } | Extra::SplitLine { faces, .. } | Extra::ProjectedCurve { faces, .. } if slot == 1 => face(faces.get(i)),
         Extra::TrimExtend { bodies, .. } if slot == 0 => body(bodies.get(i)),
         Extra::TrimExtend { how, .. } if slot == 2 || how.corner != TrimCorner::Trim => body(how.tools.get(i)),
-        Extra::Gusset { faces, .. } => face(faces[if slot == 0 { 0 } else { 1 }].as_ref()),
+        Extra::Gusset { faces, .. } | Extra::SheetGusset { faces, .. } => face(faces[if slot == 0 { 0 } else { 1 }].as_ref()),
         Extra::WeldBead { faces1, faces2, .. } => face((if slot == 0 { faces1 } else { faces2 }).get(i)),
         Extra::EndCap { face: f, .. } | Extra::MountingBoss { face: f, .. } | Extra::SnapHook { face: f, .. } | Extra::Vent { face: f, .. } | Extra::LipGroove { face: f, .. } => face(f.as_ref()),
         Extra::Indent { target, .. } if slot == 0 => body(target.as_ref()),
@@ -1975,6 +1975,90 @@ pub fn panel(ui: &mut egui::Ui, cad: &Cad, e: &mut Extra, focus: &mut PmFocus) -
                     (GussetAt::End, Pic::AtEnd, "End Point", ""),
                 ]);
                 mm_field(ui, "Offset", &mut how.offset, -1e6);
+            });
+            group_opt(ui, "Tab and Slot", |ui| {
+                let mut on = how.tabs.is_some();
+                ui.checkbox(&mut on, "Tabs, with slots cut for them").on_hover_text("Tabs on both sides of the gusset, and slots in the bodies it stands on: it finds its place by itself for welding.");
+                if !on {
+                    how.tabs = None;
+                    return;
+                }
+                let t = how.tabs.get_or_insert_with(|| mendy_document::extra::GussetTabs { length: (d1.min(*d2) * 0.3).max(0.1), ..Default::default() });
+                num_field(ui, "Tabs per Side", &mut t.count, 1.0, 1.0..=100.0, "");
+                mm_field(ui, "Tab Length", &mut t.length, 0.01);
+                let mut own = t.height > 0.0;
+                ui.checkbox(&mut own, "Own tab height").on_hover_text("Else the tabs are as high as the wall is thick.");
+                if !own {
+                    t.height = 0.0;
+                } else {
+                    if t.height <= 0.0 {
+                        t.height = 3.0;
+                    }
+                    mm_field(ui, "Tab Height", &mut t.height, 0.01);
+                }
+                mm_field(ui, "Clearance", &mut t.clearance, 0.0);
+                ui.checkbox(&mut t.through, "Slots through the wall");
+            });
+        }
+        Extra::SheetGusset { faces, how } => {
+            use mendy_document::extra::GussetAt;
+            group_opt(ui, "Position", |ui| {
+                boxed(ui, 0, &faces[0].iter().map(|_| "Face<1>".to_string()).collect::<Vec<_>>(), "Click the flat face on one side of a bend");
+                boxed(ui, 1, &faces[1].iter().map(|_| "Face<2>".to_string()).collect::<Vec<_>>(), "Click the flat face on its other side");
+                choices(ui, &mut how.at, &[
+                    (GussetAt::Start, Pic::AtStart, "Start Point", ""),
+                    (GussetAt::Middle, Pic::AtMiddle, "Mid Point", ""),
+                    (GussetAt::End, Pic::AtEnd, "End Point", ""),
+                ]);
+                mm_field(ui, "Offset", &mut how.offset, -1e6);
+                num_field(ui, "Instances", &mut how.count, 1.0, 1.0..=100.0, "");
+                if how.count > 1.5 {
+                    mm_field(ui, "Spacing", &mut how.spacing, 0.01);
+                }
+            });
+            group_opt(ui, "Profile", |ui| {
+                let mut by_depth = how.depth.is_some();
+                ui.radio_value(&mut by_depth, true, "Indent depth").on_hover_text("From the sharp inner corner to the ridge, which leans alike on both flanges.");
+                if by_depth {
+                    mm_field(ui, "Depth", how.depth.get_or_insert(10.0), 0.01);
+                }
+                ui.radio_value(&mut by_depth, false, "Profile dimensions").on_hover_text("How far it reaches along each flange from the sharp inner corner.");
+                if !by_depth {
+                    how.depth = None;
+                    mm_field(ui, "D1 (on Face<1>)", &mut how.d1, 0.01);
+                    mm_field(ui, "D2 (on Face<2>)", &mut how.d2, 0.01);
+                }
+                let mut flat = how.flat.is_some();
+                choices(ui, &mut flat, &[
+                    (false, Pic::GussetRounded, "Rounded Gusset", ""),
+                    (true, Pic::GussetFlat, "Flat Gusset", ""),
+                ]);
+                if flat {
+                    mm_field(ui, "Edge Fillet", how.flat.get_or_insert(1.0), 0.0);
+                } else {
+                    how.flat = None;
+                }
+            });
+            group_opt(ui, "Dimensions", |ui| {
+                mm_field(ui, "Indent Width", &mut how.width, 0.01);
+                fn maybe(ui: &mut egui::Ui, label: &str, tip: &str, v: &mut Option<f64>, new: f64) -> bool {
+                    let mut on = v.is_some();
+                    ui.checkbox(&mut on, label).on_hover_text(tip);
+                    *v = on.then(|| v.unwrap_or(new));
+                    on
+                }
+                if maybe(ui, "Own indent thickness", "Else the gusset is as thick as the sheet.", &mut how.thickness, 1.0) {
+                    mm_field(ui, "Indent Thickness", how.thickness.as_mut().unwrap(), 0.01);
+                }
+                if maybe(ui, "Side face draft", "", &mut how.draft_deg, 3.0) {
+                    num_field(ui, "Draft Angle", how.draft_deg.as_mut().unwrap(), 1.0, 0.0..=60.0, "°");
+                }
+                if maybe(ui, "Inner corner fillet", "Where it meets the flanges, inside of the bend.", &mut how.inner_fillet, 1.0) {
+                    mm_field(ui, "Inner Fillet Radius", how.inner_fillet.as_mut().unwrap(), 0.01);
+                }
+                if maybe(ui, "Outer corner fillet", "Around the hollow, on the outside of the bend.", &mut how.outer_fillet, 1.0) {
+                    mm_field(ui, "Outer Fillet Radius", how.outer_fillet.as_mut().unwrap(), 0.01);
+                }
             });
         }
         Extra::EndCap { face, thickness, inset, inward, how } => {

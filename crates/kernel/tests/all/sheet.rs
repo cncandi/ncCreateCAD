@@ -620,3 +620,116 @@ fn meshed(o: &BuildOutput) -> f64 {
     assert_eq!(wide(FlangePlace::TangentToBend, 120.), 11);
     assert_eq!(wide(FlangePlace::VirtualSharp, 90.), 11);
 }
+
+/// A plate with a flange of so many degrees along its side x = 100, and the
+/// two inner faces of the bend.
+fn angle_iron(angle_deg: f64) -> (Document, [Option<FaceRef>; 2]) {
+    let mut d = Document::new("t");
+    let s = sk(&mut d, rect(0., 0., 100., 60.));
+    x(&mut d, base(s));
+    let e = edge(&out(&d), DVec3::new(100., 30., 2.));
+    let mut f = flange(vec![e], FlangePlace::BendOutside, angle_deg, false);
+    if let Extra::EdgeFlange { length, .. } = &mut f { *length = 60.; }
+    x(&mut d, f);
+    let o = out(&d);
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let pick = |n: DVec3| o.faces.iter().filter(|f| f.planar && f.normal.distance(n) < 1e-6).max_by(|a, b| a.area.total_cmp(&b.area)).map(|f| f.face_ref());
+    let (a, b) = (pick(DVec3::Z), pick(DVec3::new(-sin, 0., cos)));
+    (d, [a, b])
+}
+
+/// Gussets over a bend: the sheet with a rib inside of the bend and a hollow
+/// behind it, against the same added up in slices along the bend.
+#[test] fn a_gusset_over_a_bend() {
+    let (plain, faces) = angle_iron(90.);
+    let bare = out(&plain).volume;
+    let make = |how: SheetGussetHow| { let mut d = plain.clone(); x(&mut d, Extra::SheetGusset { faces, how }); d };
+    // How deep under its ridge the outline of a rounded gusset is, x from its middle.
+    let round = |half: f64, x: f64| half - (half * half - x * x).sqrt();
+    let sum = |half: f64, f: &dyn Fn(f64) -> f64| { let n = 20000; let h = 2. * half / n as f64; (0..n).map(|i| f(-half + h * (i as f64 + 0.5)) * h).sum::<f64>() };
+    // The corner of a square less a round: the bend (3 inside, 2 thick).
+    let area = |high: f64, rho: f64| high * high - (1. - PI / 4.) * rho * rho;
+    let want = |depth: f64, width: f64, th: f64| {
+        let r = width / 2.;
+        sum(r, &|x| area(depth - round(r, x), 3.)) - sum(r - th, &|x| area(depth - th - round(r - th, x) + 2. * 2f64.sqrt(), 5.))
+    };
+    let how = SheetGussetHow { depth: Some(12.), width: 10., ..Default::default() };
+    let o = out(&make(how));
+    assert_eq!(o.solid_count, 1);
+    near(o.volume, bare + want(12., 10., 2.), 0.05);
+    // Thinner, and three of them.
+    let o = out(&make(SheetGussetHow { thickness: Some(1.5), count: 3., spacing: 18., ..how }));
+    assert_eq!(o.solid_count, 1);
+    near(o.volume, bare + 3. * want(12., 10., 1.5), 0.15);
+    // The same by its sizes along the flanges.
+    let legs = 12. * 2f64.sqrt();
+    near(out(&make(SheetGussetHow { depth: None, d1: legs, d2: legs, ..how })).volume, bare + want(12., 10., 2.), 0.05);
+    // With a flat ridge, sharp.
+    let flat_one = out(&make(SheetGussetHow { flat: Some(0.), ..how })).volume;
+    near(flat_one, bare + 10. * area(12., 3.) - 6. * area(10. + 2. * 2f64.sqrt(), 5.), 1e-3);
+    // Where it stands: the first face is that of the plate.
+    let lean = |d1: f64, d2: f64| out(&make(SheetGussetHow { depth: None, d1, d2, ..how }));
+    // (The faces meet at x = 103, z = 2.)
+    for (turned, d1, d2) in [(false, 30., 15.), (true, 15., 30.)] {
+        let mut d = plain.clone();
+        x(&mut d, Extra::SheetGusset { faces: if turned { [faces[1], faces[0]] } else { faces }, how: SheetGussetHow { depth: None, d1, d2, ..how } });
+        let o = out(&d);
+        let on = |keep: &dyn Fn(&[f32; 3]) -> bool, axis: usize| o.mesh.positions.iter().filter(|p| keep(p)).map(|p| p[axis]).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        near(on(&|p| p[2] > 1.9995 && p[2] < 2.0005 && p[0] > 1. && p[1] > 1. && p[1] < 59., 0).0 as f64, 73., 0.01);
+        near(on(&|p| p[0] > 102.9995 && p[0] < 103.0005 && p[2] < 40. && p[1] > 1. && p[1] < 59., 2).1 as f64, 17., 0.01);
+    }
+    // What cannot be is said.
+    let bad = |how: SheetGussetHow| { Kernel::new().rebuild(&make(how), None).errors.len() };
+    for how in [SheetGussetHow { width: 3., ..how }, SheetGussetHow { depth: Some(0.5), ..how }, SheetGussetHow { depth: Some(70.), ..how }, SheetGussetHow { offset: 40., ..how }, SheetGussetHow { count: 2., spacing: 5., ..how }] {
+        assert_eq!(bad(how), 1, "{how:?}");
+    }
+}
+
+/// All kinds of them over bends of several angles, laid flat as the sheet was.
+#[test] fn gussets_lie_flat() {
+    for angle in [60., 90., 120.] {
+        let (plain, faces) = angle_iron(angle);
+        let was = flat(&plain).volume;
+        let how = SheetGussetHow { depth: Some(10.), width: 10., ..Default::default() };
+        for (how, turned) in [(how, false), (SheetGussetHow { flat: Some(1.), draft_deg: Some(10.), ..how }, false), (SheetGussetHow { draft_deg: Some(5.), at: GussetAt::Start, offset: 2., ..how }, false), (SheetGussetHow { count: 2., spacing: 25., depth: None, d1: 22., d2: 16., ..how }, true), (SheetGussetHow { thickness: Some(0.8), ..how }, false), (SheetGussetHow { outer_fillet: Some(1.), inner_fillet: Some(0.3), ..how }, false)] {
+            let mut d = plain.clone();
+            x(&mut d, Extra::SheetGusset { faces: if turned { [faces[1], faces[0]] } else { faces }, how });
+            let o = out(&d);
+            assert_eq!(o.solid_count, 1, "{angle} {how:?}");
+            let f = flat(&d);
+            near(f.volume, was, 0.5);
+            near(size(&f).z, 2., 1e-3);
+            // The sheet is whole: its two sides and those around it.
+            assert!(f.faces.iter().filter(|x| x.planar && x.normal.z.abs() > 0.9).count() == 2 && f.faces.len() <= 14, "{angle} {how:?} {}", f.faces.len());
+        }
+    }
+}
+
+/// Rounds where a gusset meets the flanges, inside and outside.
+#[test] fn a_gusset_with_rounds() {
+    let (plain, faces) = angle_iron(90.);
+    let make = |inner_fillet, outer_fillet, flat| { let mut d = plain.clone(); x(&mut d, Extra::SheetGusset { faces, how: SheetGussetHow { depth: Some(12.), width: 10., flat, inner_fillet, outer_fillet, ..Default::default() } }); out(&d) };
+    for flat in [None, Some(3.)] {
+        let bare = make(None, None, flat);
+        let (a, b) = (make(Some(1.), None, flat), make(None, Some(1.), flat));
+        // One fills the corner, the other takes off an edge.
+        assert!(a.volume > bare.volume + 5. && a.volume < bare.volume + 20., "{} {}", a.volume, bare.volume);
+        assert!(b.volume < bare.volume - 5. && b.volume > bare.volume - 20., "{} {}", b.volume, bare.volume);
+        near(make(Some(1.), Some(1.), flat).volume - bare.volume, a.volume + b.volume - 2. * bare.volume, 0.01);
+    }
+}
+
+/// A round higher than the straight part of the gusset's sides at the bend:
+/// right, or refused, but never a broken body.
+#[test] fn a_gusset_with_a_large_round() {
+    let (plain, faces) = angle_iron(120.);
+    let make = |r: Option<f64>| { let mut d = plain.clone(); x(&mut d, Extra::SheetGusset { faces, how: SheetGussetHow { depth: Some(10.), width: 10., inner_fillet: r, ..Default::default() } }); Kernel::new().rebuild(&d, None) };
+    let bare = make(None).volume;
+    for r in [0.3, 0.6, 1.] {
+        let o = make(Some(r));
+        println!("LARGE {r} {:+.4} {:?}", o.volume - bare, o.errors);
+        // A fifth of its square, all along the foot (32 long).
+        assert!(!o.errors.is_empty() || ((o.volume - bare) / (0.2146 * r * r * 32.) - 1.).abs() < 0.3, "{r} {}", o.volume - bare);
+        assert!(o.errors.is_empty() || r > 0.9);
+    }
+}

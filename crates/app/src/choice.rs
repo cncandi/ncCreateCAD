@@ -19,7 +19,7 @@ pub enum Pic {
     /// Material on the one side of a line, on both, on the other.
     SideFirst, SideBoth, SideSecond,
     RibParallel, RibNormal,
-    GussetTriangle, GussetPolygon, AtStart, AtMiddle, AtEnd,
+    GussetTriangle, GussetPolygon, GussetRounded, GussetFlat, AtStart, AtMiddle, AtEnd,
     CapOut, CapIn, CornerSharp, CornerCut, CornerRound,
     Miter, Butt1, Butt2, NoCorner,
     ThreadCut, ThreadExtrude, HandRight, HandLeft, EndLength, EndTurns,
@@ -392,6 +392,22 @@ pub fn paint(painter: &Painter, rect: Rect, pic: Pic) {
             } else {
                 g.area(&[(0.24, 0.18), (0.42, 0.18), (0.82, 0.58), (0.82, 0.76), (0.24, 0.76)], GOLD);
             }
+        }
+        Pic::GussetRounded | Pic::GussetFlat => {
+            // Cut across the ridge: the sheet, raised over the hollow.
+            let rise = |out: f32, top: f32, turn: f32| -> Vec<P> {
+                let (l, r) = (0.5 - out, 0.5 + out);
+                let mut v = arc((l + turn, top + turn), turn, turn, 180.0, 270.0);
+                v.extend(arc((r - turn, top + turn), turn, turn, 270.0, 360.0));
+                v
+            };
+            let (a, b) = if pic == Pic::GussetRounded { (0.28, 0.14) } else { (0.08, 0.02) };
+            let mut v = vec![(0.04, 0.84), (0.04, 0.7), (0.22, 0.7)];
+            v.extend(rise(0.28, 0.16, a));
+            v.extend([(0.78, 0.7), (0.96, 0.7), (0.96, 0.84), (0.64, 0.84)]);
+            v.extend(rise(0.14, 0.3, b).into_iter().rev());
+            v.push((0.36, 0.84));
+            g.area(&v, GOLD);
         }
         Pic::AtStart | Pic::AtMiddle | Pic::AtEnd => {
             let x = match pic { Pic::AtStart => 0.18, Pic::AtMiddle => 0.5, _ => 0.82 };

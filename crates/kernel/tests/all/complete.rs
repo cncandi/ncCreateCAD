@@ -551,6 +551,19 @@ fn options_of_many_features() {
     near("gusset chamfer", gusset(GussetHow { chamfer: Some(3.), ..Default::default() }).0, 800. - 18., 1e-6);
     // 20 x 20 less the triangle above the line from (20, 5) to (5, 20).
     near("polygon", gusset(GussetHow { polygon: Some([5., 5.]), ..Default::default() }).0, (400. - 112.5) * 4., 1e-6);
+    // Tabs, two on each side, through the floor and the wall (each 5 thick),
+    // which lose their slots: a tenth of clearance round tabs of 5 by 4.
+    let tabs = |t: GussetTabs, chamfer| gusset(GussetHow { tabs: Some(t), chamfer, ..Default::default() }).0;
+    let two = GussetTabs { count: 2., length: 5., ..Default::default() };
+    for chamfer in [None, Some(3.)] {
+        let plate = 800. - if chamfer.is_some() { 18. } else { 0. };
+        near("tabs", tabs(two, chamfer), plate + 4. * 5. * 4. * 5. - 4. * 5.2 * 4.2 * 5., 1e-6);
+        // Two deep, in slots that end there.
+        near("short tabs", tabs(GussetTabs { height: 2., through: false, ..two }, chamfer), plate + 4. * 5. * 4. * 2. - 4. * 5.2 * 4.2 * 2.1, 1e-6);
+    }
+    let mut d = ell();
+    d.add_feature(FeatureKind::Extra(Extra::Gusset { faces, d1: 20., d2: 20., thickness: 4., how: GussetHow { tabs: Some(GussetTabs { length: 11., ..two }), ..Default::default() } }));
+    assert_eq!(Kernel::new().rebuild(&d, None).errors.len(), 1);
     let ends = [GussetAt::Start, GussetAt::End].map(|at| gusset(GussetHow { at, offset: 1., ..Default::default() }).1);
     assert!(ends.iter().any(|z| (z - 3.).abs() < 1e-6 || (z - 1.).abs() < 1e-6) && ends.iter().any(|z| (z - 39.).abs() < 1e-6 || (z - 37.).abs() < 1e-6), "{ends:?}");
 }

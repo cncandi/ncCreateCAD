@@ -3,7 +3,7 @@
 //! gussets; end caps. Each makes bodies of its own, as in SolidWorks.
 
 use super::*;
-use mendy_document::extra::{EndCapHow, GussetAt, GussetHow, MemberHow, RibSide, TrimCorner, TrimHow};
+use mendy_document::extra::{EndCapHow, GussetAt, GussetHow, GussetTabs, MemberHow, RibSide, TrimCorner, TrimHow};
 pub use mendy_kernel_types::weld::Member;
 use mendy_document::extra::Corner;
 use mendy_document::weld::Profile;
@@ -363,11 +363,69 @@ pub(super) fn gusset(state: &mut State, faces: &[Option<FaceRef>; 2], d1: f64, d
         }
         _ => at.push(DVec2::ZERO),
     }
+    let mut slots = vec![];
+    if let Some(tabs) = &how.tabs {
+        let from = how.chamfer.filter(|c| *c > 0.0).unwrap_or(0.0);
+        // The outline runs out along the first side and back along the second.
+        let ends = [(ux, from, d1, fa), (vx, from, d2, fb)];
+        let mut legs = vec![];
+        for (dir, from, to, face) in ends {
+            let (points, cuts) = tabs_on(state, &info, face, tabs, &frame, thickness, dir, from, to)?;
+            legs.push(points);
+            slots.extend(cuts);
+        }
+        let mut second = legs.remove(1);
+        second.reverse();
+        // Between the end of the second side and where the first begins, and
+        // before the first one's end, which opens the outline.
+        let tip = at.iter().position(|q| q.distance(vx * d2) < 1e-12).unwrap_or(1);
+        at.splice(tip + 1..tip + 1, second);
+        at.extend(legs.remove(0));
+    }
     let tri: Vec<profile::Seg> = (0..at.len()).map(|i| profile::Seg::Line(at[i], at[(i + 1) % at.len()])).collect();
     let edges = region_edges(&Region { outer: tri, holes: vec![] }, &frame, DVec3::ZERO)?;
     let plate = Solid::extrude(&edges, k(n * thickness)).map_err(|e| format!("The gusset could not be made: {e:?}"))?;
+    // The slots of all of them at once: both sides may stand on one body.
+    for i in 0..state.body.len() {
+        let Some(tool) = slots.iter().filter(|s| s.0 == i).map(|s| crate::dome::bool_of(&s.1)).reduce(|a, s| a + s) else { continue };
+        state.body[i] = crate::dome::one(bodies_of(crate::dome::bool_of(&state.body[i]) - tool)?, "The slots")?;
+    }
     state.body.push(plate);
     Ok(())
+}
+
+/// Tabs along one side of a gusset, which runs along `dir` on a flat face:
+/// their corners, in the outline of the gusset, and their slots with the
+/// body each is cut from.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn tabs_on(state: &State, info: &[FaceInfo], face: &FaceInfo, tabs: &GussetTabs, frame: &Frame, thickness: f64, dir: DVec2, from: f64, to: f64) -> Result<(Vec<DVec2>, Vec<(usize, Solid)>), String> {
+    if face.solid >= state.body.len() {
+        return Err("Tabs go into solid bodies.".into());
+    }
+    let wall = crate::dome::across(info, face.solid, face);
+    let height = if tabs.height > 1e-6 { tabs.height } else { wall.ok_or("Give the tabs a height.")? };
+    let n = tabs.count.round().max(1.0) as usize;
+    if tabs.length <= 1e-6 || tabs.length * n as f64 > to - from + 1e-9 {
+        return Err(format!("{n} tabs {} long do not fit on a side {:.3} long.", tabs.length, to - from));
+    }
+    if tabs.clearance < 0.0 {
+        return Err("The clearance cannot be less than zero.".into());
+    }
+    let into = DVec2::new(-face.normal.dot(frame.x), -face.normal.dot(frame.y));
+    let deep = if tabs.through { wall.unwrap_or(height) + 0.5 } else { height + tabs.clearance };
+    let (mut points, mut slots) = (vec![], vec![]);
+    for i in 0..n {
+        let middle = from + (to - from) * (i as f64 + 0.5) / n as f64;
+        let (a, b) = (middle - tabs.length / 2.0, middle + tabs.length / 2.0);
+        points.extend([dir * a, dir * a + into * height, dir * b + into * height, dir * b]);
+        let (a, b) = (dir * (a - tabs.clearance), dir * (b + tabs.clearance));
+        let up = into * -0.01;
+        let q = [a + up, a + into * deep, b + into * deep, b + up];
+        let outer = (0..4).map(|i| profile::Seg::Line(q[i], q[(i + 1) % 4])).collect();
+        let edges = region_edges(&Region { outer, holes: vec![] }, frame, frame.normal() * -tabs.clearance)?;
+        slots.push((face.solid, Solid::extrude(&edges, k(frame.normal() * (thickness + 2.0 * tabs.clearance))).map_err(|e| format!("The slots could not be made: {e:?}"))?));
+    }
+    Ok((points, slots))
 }
 
 /// The edges of a flat face as lines, arcs and curves in `frame`.

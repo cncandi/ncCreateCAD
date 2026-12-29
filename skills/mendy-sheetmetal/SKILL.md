@@ -33,6 +33,7 @@ All are made with `add_feature`. `describe_command {"commands": ["feature:EdgeFl
 - **Jog** (`Jog`): two bends that set part of the sheet off by `offset`.
 - **Form** (`Form`): louvers, dimples, beads, or a forming tool part, at the points of a sketch.
 - **Closed corner** (`ClosedCorner`): flanges that meet at a corner are run on to close the gap.
+- **Gusset** (`SheetGusset`): a gusset pressed over a bend to stiffen it, hollow behind; `faces` are points on the flat faces of its two sides, `how` its place, depth (or `d1`, `d2`), width and rounds. Put it after Fold; Unfold does not work on a sheet with one, the flat pattern does.
 - **Unfold / Fold** (`Unfold`, `Fold`): to cut across a bend, put `Unfold` first (`bends`: points on round faces of bends, empty for all; `fixed`: a point on the flat face that stays), then the cut, then `Fold`.
 - **Bend allowance** (`SheetBase.allow`): `"KFactor"` (with `k`), `{"Allowance": mm}` or `{"Deduction": mm}` for each bend.
 - **From a solid** (`ConvertSheet`): a shelled box (one wall thickness) becomes sheet metal; sharp corners become bends, the others are ripped.

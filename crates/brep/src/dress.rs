@@ -384,6 +384,23 @@ impl Solid {
                 }
             }
         }
+        // One wall of a groove that is cut open at its ends, where nearly all of
+        // the body hangs together with it: its floor and the wall across.
+        if sets.is_empty() && let [id] = ids && let Some(f) = b.faces.iter().find(|f| f.id == *id) && let Surf::Plane { .. } = f.s {
+            let n = f.normal(f.inner());
+            // The faces beside one over an edge where the body is cut in.
+            let hollow = |f: &crate::topo::F| -> Vec<&crate::topo::F> {
+                f.cos().filter_map(|c| blend::seam(b, &uses, &c.e)).filter(|s| !s.convex).filter_map(|s| s.f.iter().map(|g| g.id).find(|i| *i != f.id)).filter_map(|i| b.faces.iter().find(|g| g.id == i)).collect()
+            };
+            for floor in hollow(f) {
+                for g in hollow(floor) {
+                    let s = (vec![f.id, floor.id, g.id], true);
+                    if matches!(g.s, Surf::Plane { .. }) && g.normal(g.inner()).dot(n) < -0.999 && (g.inner() - f.inner()).dot(n) > 0.0 && !sets.contains(&s) {
+                        sets.push(s);
+                    }
+                }
+            }
+        }
         let area = |m: &crate::boolean::Made, f: &crate::topo::F| m.body.faces.iter().filter(|g| g.id == f.id || m.from.iter().any(|p| p[0] == g.id && p[1] == f.id)).map(|g| g.props().area()).sum::<f64>();
         // What grew up to a wall that lies in one plane with it is one face with
         // that now.
@@ -434,7 +451,9 @@ impl Solid {
                 _ => other,
             };
             // (Last, a gap filled as far as the next wall across it, which
-            // covers a part of that and of what else it runs along.)
+            // covers a part of that and of what else it runs along. The hole of
+            // a thin bush may be many times what is round it.)
+            let limit = size * if first == Some(true) { 16.0 } else { 2.0 };
             if all.is_empty() {
                 let across = |s: &(Vec<u64>, bool)| {
                     let mut ids = s.0.clone();
@@ -450,12 +469,23 @@ impl Solid {
                             continue;
                         }
                         let more = m.body.volume() - size;
-                        let good = shut(&m) && right(&m) && !b.faces.iter().filter(|f| !near.contains(&f.id)).any(|f| grown(&f)) && calmly(&m, &ids, true) && more > 0.0 && more < size * 2.0;
+                        let good = shut(&m) && right(&m) && !b.faces.iter().filter(|f| !near.contains(&f.id)).any(|f| grown(&f)) && calmly(&m, &ids, true) && more > 0.0 && more < limit;
                         return good.then_some(m);
                     }
                     None
                 };
                 all = sets.iter().filter(|s| s.1).filter_map(across).collect();
+            }
+        }
+        // A strip between a round and an edge, just as wide as the round: that
+        // rolls on over it when the edge is rounded by as much.
+        if all.is_empty() && let [id] = ids && let Some(f) = b.faces.iter().find(|f| f.id == *id) {
+            let round = f.cos().flat_map(|c| &uses[&Arc::as_ptr(&c.e)]).map(|u| &b.faces[u.0]).find_map(|g| match g.s {
+                Surf::Cylinder { r, .. } if !g.flip && f.cos().any(|c| g.cos().any(|d| Arc::ptr_eq(&c.e, &d.e)) && f.normal(c.e.mid()).dot(g.normal(c.e.mid())) > 1.0 - 1e-6) => Some(r),
+                _ => None,
+            });
+            if let Some(r) = round {
+                all = f.cos().filter(|c| blend::seam(b, &uses, &c.e).is_some_and(|s| s.convex)).filter_map(|c| blend::blend(b, &[(c.e.clone(), Cut::Round(r, r))]).ok()).filter(|m| shut(m) && calm(m, ids) && area(m, f) == 0.0).collect();
             }
         }
         let m = as_one(all.into_iter().min_by(|x, y| more(x).abs().total_cmp(&more(y).abs())).ok_or(Error::Validation(why))?);

@@ -501,7 +501,7 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
                     });
                     ui.menu_button("       Sheet Metal", |ui| {
                         use mendy_document::extra::ExtraKind as X;
-                        for k in [X::SheetBase, X::LoftedBend, X::ConvertSheet, X::EdgeFlange, X::MiterFlange, X::Hem, X::SweptFlange, X::SketchedBend, X::Jog, X::ClosedCorner, X::Unfold, X::Fold, X::Form] {
+                        for k in [X::SheetBase, X::LoftedBend, X::ConvertSheet, X::EdgeFlange, X::MiterFlange, X::Hem, X::SweptFlange, X::SketchedBend, X::Jog, X::ClosedCorner, X::Unfold, X::Fold, X::Form, X::SheetGusset] {
                             cmd_item(ui, cad, &format!("{}...", k.label()), CadCmd::Extra(k));
                         }
                         if crate::icons::menu_item(ui, "Flatten").clicked() {
@@ -965,6 +965,7 @@ fn ribbon_tab_own(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
             flyout(ui, cad, "unfold", on, big, &[(Icon::Unfold, "Unfold", Act::Cmd(CadCmd::Extra(X::Unfold)), "Lays bends flat, so that a cut can be made across them."), (Icon::Fold, "Fold", Act::Cmd(CadCmd::Extra(X::Fold)), "Bends back what Unfold laid flat, with the cuts made since.")]);
             flyout(ui, cad, "tabslot", on, big, &[(Icon::TabSlot, "Tab and\nSlot", Act::Cmd(CadCmd::Extra(X::TabSlot)), "Tabs on the edge of one body where it stands on another, and slots for them.")]);
             flyout(ui, cad, "form", on, big, &[(Icon::Form, "Forming\nTool", Act::Cmd(CadCmd::Extra(X::Form)), "Presses louvers, domed louvers, beads or dimples into the sheet.")]);
+            flyout(ui, cad, "sheetgusset", on, big, &[(Icon::SheetGusset, "Sheet Metal\nGusset", Act::Cmd(CadCmd::Extra(X::SheetGusset)), "Presses a gusset over a bend, to stiffen it.")]);
             ui.separator();
             let flat = commands::flat_pattern(cad);
             if icon_button(ui, Icon::Flatten, big, Some("Flatten"), flat.is_some_and(|f| f.1), on && cad.sketch.is_none(), "Shows the sheet unbent, or bent again.").clicked() {
@@ -988,7 +989,7 @@ fn ribbon_tab_own(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
             flyout(ui, cad, "member", on, big, &[(Icon::Member, "Structural\nMember", Act::Cmd(CadCmd::Extra(X::Member)), "Tubes, pipes, angles, channels or beams along the lines of sketches, mitered or butted at the corners. One body each.")]);
             flyout(ui, cad, "trim", on, big, &[(Icon::TrimMember, "Trim/Extend", Act::Cmd(CadCmd::Extra(X::TrimExtend)), "Cuts members back to a face or plane, or runs them on to it.")]);
             flyout(ui, cad, "endcap", on, big, &[(Icon::EndCap, "End\nCap", Act::Cmd(CadCmd::Extra(X::EndCap)), "Closes the open end of a tube with a plate.")]);
-            flyout(ui, cad, "gusset", on, big, &[(Icon::Gusset, "Gusset", Act::Cmd(CadCmd::Extra(X::Gusset)), "A triangular plate where two flat faces meet.")]);
+            flyout(ui, cad, "gusset", on, big, &[(Icon::Gusset, "Gusset", Act::Cmd(CadCmd::Extra(X::Gusset)), "A triangular plate where two flat faces meet, if wanted with tabs, and slots cut for them.")]);
             flyout(ui, cad, "weldbead", on, big, &[(Icon::Badged(&Icon::Gusset, Badge::Text("W")), "Weld\nBead", Act::Cmd(CadCmd::Extra(X::WeldBead)), "A fillet weld along the inside corners where two sets of faces meet.")]);
             ui.separator();
             if icon_button(ui, Icon::Table, big, Some("Cut\nList"), cad.cut_list_open, true, "The members, grouped by profile and length, with how many of each.").clicked() {
@@ -1568,6 +1569,7 @@ fn extra_icon(k: mendy_document::extra::ExtraKind) -> Icon {
         X::TabSlot => Icon::TabSlot,
         X::SweptFlange => Icon::SweptFlange,
         X::ClosedCorner => Icon::ClosedCorner,
+        X::SheetGusset => Icon::SheetGusset,
         X::Unfold => Icon::Unfold,
         X::Fold => Icon::Fold,
         X::ConvertSheet => Icon::ConvertSheet,

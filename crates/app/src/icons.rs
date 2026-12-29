@@ -185,6 +185,7 @@ pub enum Icon {
     TabSlot,
     SweptFlange,
     ClosedCorner,
+    SheetGusset,
     Unfold,
     Segment,
     Fold,
@@ -1405,6 +1406,14 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, enabled: bool) {
             poly(painter, r, &[(0.6, 0.84), (0.72, 0.84), (0.72, 0.3), (0.96, 0.18), (0.96, 0.06), (0.6, 0.24)], YELLOW, ink);
             painter.add(Shape::line(vec![p(r, 0.2, 0.6), p(r, 0.44, 0.6), p(r, 0.44, 0.3)], Stroke::new(1.5, Color32::from_rgb(40, 90, 220))));
         }
+        Icon::SheetGusset => {
+            // A bent sheet seen from its inside, with a rib across the bend.
+            let (light, dark) = (Color32::from_rgb(190, 196, 206), Color32::from_rgb(150, 158, 172));
+            poly(painter, r, &[(0.06, 0.5), (0.06, 0.06), (0.6, 0.3), (0.6, 0.76)], dark, ink);
+            poly(painter, r, &[(0.06, 0.5), (0.6, 0.76), (0.94, 0.68), (0.42, 0.42)], light, ink);
+            poly(painter, r, &[(0.25, 0.3), (0.38, 0.36), (0.72, 0.6), (0.6, 0.63), (0.25, 0.59)], YELLOW, ink);
+            line(painter, r, (0.31, 0.33), (0.66, 0.615), ink);
+        }
         Icon::ClosedCorner => {
             poly(painter, r, &[(0.2, 0.66), (0.5, 0.5), (0.8, 0.66), (0.5, 0.84)], BODY, ink);
             poly(painter, r, &[(0.2, 0.66), (0.5, 0.84), (0.5, 0.48), (0.2, 0.3)], Color32::from_rgb(150, 158, 172), ink);
@@ -1600,6 +1609,7 @@ pub fn menu_icon(text: &str) -> Option<Icon> {
         _ if has("lip/groove") || has("fastening") => Icon::Lip,
         _ if has("cut list") => Icon::Table,
         _ if has("structural member") => Icon::Member,
+        _ if has("sheet metal gusset") => Icon::SheetGusset,
         _ if has("gusset") => Icon::Gusset,
         _ if has("end cap") => Icon::EndCap,
         _ if has("trim/extend") => Icon::TrimMember,

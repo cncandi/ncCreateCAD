@@ -276,6 +276,7 @@ Unfold|Desdobrar|Desplegar|Abwickeln|Déplier|展开|展開|Развернуть
 Fold|Dobrar|Plegar|Zurückfalten|Plier|折叠|折り畳み|Согнуть|Piega|접기
 Flatten|Planificar|Desplegar plano|Abgewickelt|Mise à plat|展平|フラット|Развертка|Appiattisci|펼치기
 Flat Pattern|Padrão plano|Chapa desplegada|Abwicklung|État déplié|平板型式|フラット パターン|Плоский массив|Ripetizione piatta|전개도
+Sheet Metal Gusset|Nervura de chapa metálica|Cartela de chapa metálica|Blechsicke|Gousset de tôlerie|钣金角撑板|板金ガセット|Косынка в листовом металле|Rinforzo lamiera|판금 거셋
 Closed Corner|Canto fechado|Esquina cerrada|Geschlossene Ecke|Coin fermé|闭合角|閉じたコーナー|Закрытый угол|Angolo chiuso|닫힌 코너
 Forming Tool|Ferramenta de conformação|Herramienta de conformar|Umformwerkzeug|Outil de forme|成形工具|成形ツール|Инструмент формы|Strumento di formatura|성형 도구
 Domed Louver|Persiana abaulada|Persiana abombada|Gewölbte Lüftungslamelle|Persienne bombée|圆顶百叶窗|ドーム型ルーバー|Выпуклые жалюзи|Feritoia bombata|돔형 루버

@@ -729,3 +729,34 @@ fn a_wall_of_a_channel_with_a_round() {
         assert_eq!(m[0].iter_face().count(), 21, "{r}");
     }
 }
+
+/// One wall of a groove round a rod that has a flat along it, so that the
+/// groove is open at its ends: the whole groove is filled.
+#[test]
+fn a_wall_of_a_groove_cut_open() {
+    let v = DVec3::new;
+    let rod = |r: f64, a: f64, b: f64| Solid::cylinder(r, DVec3::Z * (b - a)).translate(DVec3::Z * a);
+    let ring = boolean::combine(rod(20.0, 10.0, 12.0).body(), rod(17.0, 9.0, 13.0).body(), boolean::Op::Cut).unwrap().body;
+    let flat = Solid::cube(v(10.0, -30.0, -1.0), v(30.0, 30.0, 31.0));
+    let plain = boolean::combine(rod(20.0, 0.0, 30.0).body(), flat.body(), boolean::Op::Cut).unwrap().body;
+    let s = Solid::from(boolean::combine(&plain, &ring, boolean::Op::Cut).unwrap().body);
+    let wall = s.iter_face().find(|f| (f.center().z - 10.0).abs() < 1e-6).unwrap();
+    let m = s.delete_faces(&[wall.id()]).unwrap();
+    assert_eq!(m.len(), 1);
+    assert!(m[0].is_valid() && (m[0].volume() - plain.volume()).abs() < 1e-6 * plain.volume(), "{} and not {}", m[0].volume(), plain.volume());
+}
+
+/// The flat strip between a round and a wall, just as wide as the round: the
+/// round goes on over it to the wall.
+#[test]
+fn a_strip_as_wide_as_the_round() {
+    let v = DVec3::new;
+    let s = Solid::cube(v(0.0, 0.0, 0.0), v(6.0, 40.0, 30.0));
+    let e: Vec<Edge> = s.iter_edge().filter(|e| (e.start_point() + e.end_point()).abs_diff_eq(v(0.0, 40.0, 0.0), 1e-9)).map(|e| e.share()).collect();
+    let one = s.fillet_edges(3.0, &e).unwrap();
+    let strip = one.iter_face().find(|f| f.center().z < 1e-9).unwrap();
+    assert!((strip.area() - 120.0).abs() < 1e-6);
+    let m = one.delete_faces(&[strip.id()]).unwrap();
+    let want = s.volume() - 2.0 * (1.0 - std::f64::consts::PI / 4.0) * 9.0 * 40.0;
+    assert!(m[0].is_valid() && (m[0].volume() - want).abs() < 1e-6 * want, "{} and not {want}", m[0].volume());
+}

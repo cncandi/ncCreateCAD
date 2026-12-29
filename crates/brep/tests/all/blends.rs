@@ -882,3 +882,80 @@ fn as_much_as_a_corner_of_flat_faces() {
         }
     }
 }
+
+/// An edge that ends between two smaller rounds, on top of a box or at the
+/// foot of a post: the same comes of it as when it had been done before them.
+/// (A chamfer, or one that fades out in a foot, may take a little less there.)
+#[test]
+fn a_large_one_after_the_small_ones() {
+    let v = DVec3::new;
+    let post = boolean::combine(Solid::cube(v(-10.0, -10.0, 0.0), v(20.0, 20.0, 5.0)).body(), Solid::cube(v(0.0, 0.0, 0.0), v(20.0, 20.0, 25.0)).body(), boolean::Op::Join).unwrap().body;
+    for (name, s, z) in [("top", Solid::cube(v(0.0, 0.0, 0.0), v(20.0, 20.0, 20.0)), 20.0), ("foot", Solid::from(post), 5.0)] {
+        let up = |s: &Solid| picked(s, &|e| e.project(v(0.0, 0.0, 12.0)).0.distance(v(0.0, 0.0, 12.0)) < 1e-6);
+        // The two that meet there, and what goes on from them.
+        let low = |s: &Solid| picked(s, &|e| {
+            let m = mid(e);
+            (m.z - z).abs() < 1e-6 && (e.start_point().z - e.end_point().z).abs() < 1e-6 && m.x < 19.0 && m.y < 19.0 && m.x > -1e-6 && m.y > -1e-6
+        });
+        for big in [2.0, 5.0] {
+            for round in [true, false] {
+                let large = |s: &Solid| { let e = up(s); assert_eq!(e.len(), 1); if round { s.fillet_edges(big, &e) } else { s.chamfer_edges(big, &e) } };
+                let first = large(&s).unwrap();
+                let first = first.fillet_edges(1.0, &low(&first)).unwrap();
+                let small = s.fillet_edges(1.0, &low(&s)).unwrap();
+                let then = large(&small).unwrap_or_else(|e| panic!("{name} {big} {round}: {e}"));
+                assert!(then.is_valid());
+                let off = if name == "top" && round { 1e-3 } else { 0.05 };
+                assert!((then.volume() - first.volume()).abs() < off * (first.volume() - small.volume()).abs(), "{name} {big} {round}: {} and not {}", then.volume() - s.volume(), first.volume() - s.volume());
+            }
+        }
+    }
+}
+
+/// A small face at the tip of a gear's tooth: what is taken off goes straight on
+/// past its ends, and would come upon the next tooth, which is left alone. The
+/// same goes as from that tooth by itself.
+#[test]
+fn nothing_beyond_a_gap() {
+    let gear = |p: &[[f64; 2]]| Solid::extrude(&Edge::polygon(&p.iter().map(|q| DVec3::new(q[0], q[1], 0.0)).collect::<Vec<_>>()).unwrap(), DVec3::Z * 10.0).unwrap();
+    let tooth = [
+        [-5.239, 21.91], [-5.29, 22.066], [-5.354, 22.411], [-5.379, 22.768], [-5.376, 23.133], [-5.351, 23.505], [-5.305, 23.882], [-5.24, 24.263], [-4.918, 24.353],
+        [-4.594, 24.436], [-4.347, 24.139], [-4.118, 23.836], [-3.911, 23.526], [-3.726, 23.211], [-3.569, 22.889], [-3.451, 22.559], [-3.418, 22.398],
+    ];
+    let next = [
+        [-8.82, 20.24], [-8.375, 20.506], [-7.922, 20.758], [-8.0, 20.903], [-8.122, 21.232], [-8.209, 21.579], [-8.27, 21.94], [-8.31, 22.31], [-8.33, 22.689], [-8.331, 23.076], [-8.03, 23.22],
+        [-7.726, 23.358], [-7.43, 23.109], [-7.153, 22.849], [-6.895, 22.581], [-6.658, 22.302], [-6.447, 22.013], [-6.274, 21.708], [-6.213, 21.555], [-5.729, 21.74],
+    ];
+    let alone = gear(&[&[[-5.239, 15.0]][..], &tooth, &[[-3.418, 15.0]]].concat());
+    let both = gear(&[&[[-8.82, 15.0]][..], &next, &tooth, &[[-3.418, 15.0]]].concat());
+    let gone = [alone, both].map(|s| {
+        let e = picked(&s, &|e| mid(e).distance(DVec3::new(-4.756, 24.3945, 10.0)) < 1e-6);
+        assert_eq!(e.len(), 1);
+        let m = s.chamfer_edges(2.0, &e).unwrap();
+        assert!(m.is_valid());
+        s.volume() - m.volume()
+    });
+    assert!(gone[0] > 2.0 && (gone[0] - gone[1]).abs() < 1e-6, "{gone:?}");
+}
+
+/// Two tubes of one size that cross: the edge between them flattens out where
+/// they touch at the sides, and what is made of it ends there, in one piece.
+#[test]
+fn where_two_tubes_of_one_size_cross() {
+    let r = 8.0;
+    let tube = |d: DVec3| Solid::cylinder(r, d * 80.0).translate(-d * 40.0);
+    let (a, b) = (DVec3::Y, DVec3::new(0.0, 36f64.to_radians().cos(), 36f64.to_radians().sin()));
+    let s = Solid::from(boolean::combine(tube(a).body(), tube(b).body(), boolean::Op::Join).unwrap().body);
+    // Between the two at the wide angle.
+    let q = (a - b).normalize() * r / 18f64.to_radians().cos();
+    let wide = picked(&s, &|e| e.project(q).0.distance(q) < 1e-6);
+    assert!(!wide.is_empty());
+    for (size, round) in [(0.5, true), (1.0, true), (0.2, false), (0.5, false)] {
+        let m = if round { s.fillet_edges(size, &wide[..1]) } else { s.chamfer_edges(size, &wide[..1]) }.unwrap_or_else(|e| panic!("{size} {round}: {e}"));
+        assert!(m.is_valid());
+        assert!(m.volume() > s.volume());
+        let was: Vec<f64> = s.iter_face().map(|f| f.area()).collect();
+        let large = m.body().faces.iter().filter(|f| was.iter().all(|a| (a - f.props().area()).abs() > 1e-6) && !matches!(f.s, surf::Surf::Cylinder { .. })).max_by(|x, y| x.props().area().total_cmp(&y.props().area())).unwrap();
+        assert!(large.cos().count() <= 6, "{size} {round}: {} edges", large.cos().count());
+    }
+}

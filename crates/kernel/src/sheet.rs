@@ -5,7 +5,7 @@
 use super::*;
 pub use mendy_kernel_types::sheet::{BendNote, Flat};
 use glam::{DMat3, DQuat};
-use mendy_document::extra::{BendAllow, Extra, FlangeHow, FlangeMeasure, FlangePlace, FormShape, HemKind, ReliefShape};
+use mendy_document::extra::{BendAllow, Extra, FlangeHow, FlangeMeasure, FlangePlace, FormShape, GussetAt, HemKind, ReliefShape, SheetGussetHow};
 
 #[derive(Clone, Debug)]
 struct Bend {
@@ -20,6 +20,38 @@ struct Bend {
     radius: f64,
     /// Laid flat by Unfold: how long it is so.
     flat: Option<f64>,
+    /// Stretches along it that a gusset is pressed over.
+    over: Vec<Over>,
+}
+
+/// A gusset over a bend: from where to where it may have taken the bend
+/// away, and its outline on the parent's side and on the other one.
+#[derive(Clone, Copy, Debug)]
+struct Over {
+    wide: (f64, f64),
+    ends: [(f64, f64); 2],
+}
+
+impl Over {
+    fn map(self, f: impl Fn((f64, f64)) -> (f64, f64)) -> Over {
+        Over { wide: f(self.wide), ends: self.ends.map(f) }
+    }
+}
+
+/// Something pressed into a panel.
+#[derive(Clone, Debug)]
+struct Pressed {
+    /// Its outline.
+    line: Vec<DVec2>,
+    /// What is whole again when it is flat, if more than that.
+    fill: Option<Vec<DVec2>>,
+}
+
+impl Pressed {
+    fn map(&self, f: impl Fn(DVec2) -> DVec2) -> Pressed {
+        let all = |v: &Vec<DVec2>| v.iter().map(|q| f(*q)).collect();
+        Pressed { line: all(&self.line), fill: self.fill.as_ref().map(all) }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -32,7 +64,7 @@ struct Panel {
     bent: Vec<(DVec2, DVec2)>,
     from: Option<Bend>,
     /// Where something is pressed into it.
-    forms: Vec<Vec<DVec2>>,
+    forms: Vec<Pressed>,
 }
 
 #[derive(Clone, Debug)]
@@ -185,13 +217,15 @@ impl Sheet {
         }
         for p in &mut self.panels {
             p.frame.origin = c + (p.frame.origin - c) * f;
-            p.outline.iter_mut().chain(p.forms.iter_mut().flatten()).for_each(|q| *q *= f);
+            p.outline.iter_mut().for_each(|q| *q *= f);
+            p.forms.iter_mut().for_each(|x| *x = x.map(|q| q * f));
             p.bent.iter_mut().for_each(|b| *b = (b.0 * f, b.1 * f));
             if let Some(b) = &mut p.from {
                 b.a *= f;
                 b.width *= f;
                 b.radius *= f;
                 b.flat = b.flat.map(|l| l * f);
+                b.over.iter_mut().for_each(|o| *o = o.map(|x| (x.0 * f, x.1 * f)));
             }
         }
     }
@@ -210,7 +244,9 @@ impl Sheet {
             p.outline = p.outline.iter().rev().map(|q| flip(*q)).collect();
             p.bent = p.bent.iter().map(|b| (flip(b.0), flip(b.1))).collect();
             for f in &mut p.forms {
-                *f = f.iter().rev().map(|q| flip(*q)).collect();
+                *f = f.map(flip);
+                f.line.reverse();
+                f.fill.iter_mut().for_each(|v| v.reverse());
             }
             if let Some(b) = &mut p.from {
                 let pw = shift[b.parent];
@@ -218,6 +254,7 @@ impl Sheet {
                 b.a = DVec2::new(pw - end.x, end.y);
                 b.e = DVec2::new(b.e.x, -b.e.y);
                 b.w = DVec2::new(-b.w.x, b.w.y);
+                b.over.iter_mut().for_each(|o| *o = o.map(|x| (b.width - x.1, b.width - x.0)));
             }
         }
         out
@@ -396,7 +433,7 @@ pub(super) fn meet(state: &mut State, mirrored: Vec<Sheet>) {
                 clean.push(v);
             }
         }
-        let forms: Vec<Vec<DVec2>> = c.forms.iter().map(|f| f.iter().map(|q| over(*q)).collect()).collect();
+        let forms: Vec<Pressed> = c.forms.iter().map(|f| f.map(&over)).collect();
         let bent: Vec<(DVec2, DVec2)> = c.bent.iter().map(|b| (over(b.0), over(b.1))).collect();
         let base = own.panels.len();
         let mut more: Vec<Panel> = m.panels[1..].to_vec();
@@ -546,6 +583,7 @@ pub(super) fn apply(doc: &Document, f: &Feature, e: &Extra, state: &mut State) -
         Extra::FlatPattern {} => flatten(f, state),
         Extra::SweptFlange { sketch, edges, radius, place, reverse } => swept(doc, f, state, *sketch, edges, *radius, *place, *reverse),
         Extra::ClosedCorner { faces, gap } => closed_corner(state, faces, *gap),
+        Extra::SheetGusset { faces, how } => gusset(f, state, faces, how),
         Extra::ConvertSheet { face, radius, k, gap } => convert(f, state, face, *radius, *k, *gap),
         _ => Ok(()),
     }
@@ -621,7 +659,7 @@ fn rolled(f: &Feature, state: &mut State, chain: &profile::Loop, frame: Frame, (
                 for part in 0..parts {
                     let last = panels.len() - 1;
                     let top = panels[last].outline[2].y;
-                    let c = Bend { parent: last, a: DVec2::new(0.0, top), e: DVec2::X, w: DVec2::Y, width: depth, up: is_up, angle: angle / parts as f64, radius, flat: None };
+                    let c = Bend { parent: last, a: DVec2::new(0.0, top), e: DVec2::X, w: DVec2::Y, width: depth, up: is_up, angle: angle / parts as f64, radius, flat: None, over: vec![] };
                     bends.push(c.solid(&panels[last].frame, t)?);
                     at = c.next(&panels[last].frame, t);
                     panels[last].bent.push((DVec2::new(0.0, top), DVec2::new(depth, top)));
@@ -731,7 +769,7 @@ fn base(doc: &Document, f: &Feature, state: &mut State, sketch: FeatureId, (t, r
             }
             let last: &Panel = &panels[i - 1];
             let top = last.outline[2].y;
-            let c = Bend { parent: i - 1, a: DVec2::new(0.0, top), e: DVec2::X, w: DVec2::Y, width: depth, up: a > 0.0, angle: a.abs(), radius: r, flat: None };
+            let c = Bend { parent: i - 1, a: DVec2::new(0.0, top), e: DVec2::X, w: DVec2::Y, width: depth, up: a > 0.0, angle: a.abs(), radius: r, flat: None, over: vec![] };
             solids.push(c.solid(&last.frame, t)?);
             let next = c.next(&last.frame, t);
             panels[i - 1].bent.push((DVec2::new(0.0, top), DVec2::new(depth, top)));
@@ -925,7 +963,7 @@ fn flange(f: &Feature, state: &mut State, edge: &EdgeRef, o: &FlangeOptions, joi
     }
     new.bent.push((p, q));
     let up = far != reverse;
-    let c = Bend { parent: pi, a: q, e: -dir, w, width: p.distance(q), up, angle, radius: r, flat: None };
+    let c = Bend { parent: pi, a: q, e: -dir, w, width: p.distance(q), up, angle, radius: r, flat: None, over: vec![] };
     let frame = c.next(&panel.frame, t);
     let mut outline = vec![DVec2::ZERO, DVec2::new(c.width, 0.0), DVec2::new(c.width, l), DVec2::new(0.0, l)];
     // Cut, or grown, to the plane halfway to the next flange.
@@ -1066,7 +1104,7 @@ fn bend(state: &mut State, si: usize, pi: usize, (u, v): (DVec2, DVec2), angle_d
     let strip = clip(&clip(&panel.outline, w, line - allowance / 2.0), -w, -(line + allowance / 2.0));
     let span = strip.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |m, q| (m.0.min(dir.dot(*q)), m.1.max(dir.dot(*q))));
     let start = dir * span.1 + w * (line - allowance / 2.0);
-    let c = Bend { parent: pi, a: start, e: -dir, w, width: span.1 - span.0, up, angle, radius: r, flat: None };
+    let c = Bend { parent: pi, a: start, e: -dir, w, width: span.1 - span.0, up, angle, radius: r, flat: None, over: vec![] };
     let local = |q: DVec2| DVec2::new((q - start).dot(c.e), (q - start).dot(w) - allowance);
     let beyond = |q: DVec2| w.dot(q) > line;
     let mut new = old.clone();
@@ -1083,8 +1121,8 @@ fn bend(state: &mut State, si: usize, pi: usize, (u, v): (DVec2, DVec2), angle_d
     }
     let mut far_panel = Panel { frame: c.next(&panel.frame, t), outline: moves.iter().map(|q| local(*q)).collect(), bent: gone, from: Some(c.clone()), forms: vec![] };
     far_panel.bent.push((DVec2::ZERO, DVec2::new(c.width, 0.0)));
-    let (there, here): (Vec<_>, Vec<_>) = panel.forms.iter().cloned().partition(|f| beyond(f.iter().copied().sum::<DVec2>() / f.len().max(1) as f64));
-    far_panel.forms = there.into_iter().map(|f| f.into_iter().map(local).collect()).collect();
+    let (there, here): (Vec<_>, Vec<_>) = panel.forms.iter().cloned().partition(|f| beyond(f.line.iter().copied().sum::<DVec2>() / f.line.len().max(1) as f64));
+    far_panel.forms = there.iter().map(|f| f.map(local)).collect();
     new.panels[pi].forms = here;
     for p in new.panels.iter_mut() {
         if let Some(x) = p.from.as_mut().filter(|x| x.parent == pi && beyond(x.a + x.e * (x.width * 0.5))) {
@@ -1423,6 +1461,18 @@ fn unrolled(state: &State, s: &Sheet, at: usize) -> Result<(Solid, Vec<(DVec3, D
             let strip = vec![c.a, c.a + c.e * c.width, c.a + c.e * c.width + c.w * l, c.a + c.w * l];
             all.extend(unbent(body, s, c, &s.panels[c.parent].frame, f)?);
             let m = f.normal() * s.t;
+            // Whole again where a gusset is pressed over it, with its sides.
+            for x in &c.over {
+                let at = |x: f64, y: f64| c.a + c.e * x + c.w * y;
+                let (u, v) = (x.wide.0.max(0.0), x.wide.1.min(c.width));
+                let mut part = vec![at(u, 0.0), at(v, 0.0), at(v, l), at(u, l)];
+                if profile::signed_area(&part) < 0.0 {
+                    part.reverse();
+                }
+                all.push(slab(&part, f, 0.0, s.t)?);
+                let [a, b] = x.ends;
+                lines.extend([(a.0, b.0), (a.1, b.1)].map(|(a, b)| (f.to_world(at(a, 0.0)) + m, f.to_world(at(b, l)) + m)));
+            }
             lines.push((f.to_world((strip[0] + strip[3]) * 0.5) + m, f.to_world((strip[1] + strip[2]) * 0.5) + m));
             // Seen from the side with the thickness of the first panel.
             let same = f.normal().dot(frames[0].normal()) > 0.0;
@@ -1432,9 +1482,13 @@ fn unrolled(state: &State, s: &Sheet, at: usize) -> Result<(Solid, Vec<(DVec3, D
     // What is pressed in shows as its outline, on a whole sheet.
     for (i, p) in s.panels.iter().enumerate() {
         for form in &p.forms {
-            all.push(slab(form, &frames[i], 0.0, s.t)?);
+            all.push(slab(form.fill.as_ref().unwrap_or(&form.line), &frames[i], 0.0, s.t)?);
+            let form = &form.line;
             let n = frames[i].normal() * s.t;
-            lines.extend((0..form.len()).map(|j| (frames[i].to_world(form[j]) + n, frames[i].to_world(form[(j + 1) % form.len()]) + n)));
+            // (Not where a gusset goes on over a bend.)
+            let bends = s.panels.iter().filter_map(|q| q.from.as_ref().filter(|c| c.parent == i)).map(|c| (c.a, c.w)).chain(p.from.as_ref().map(|_| (DVec2::ZERO, DVec2::Y))).collect::<Vec<_>>();
+            let open = |a: DVec2, b: DVec2| bends.iter().any(|(o, w)| (a - *o).dot(*w).abs() < 1e-6 && (b - *o).dot(*w).abs() < 1e-6);
+            lines.extend((0..form.len()).map(|j| (form[j], form[(j + 1) % form.len()])).filter(|(a, b)| !open(*a, *b)).map(|(a, b)| (frames[i].to_world(a) + n, frames[i].to_world(b) + n)));
         }
     }
     let whole = cleaned(union_all(all)?);
@@ -1632,9 +1686,289 @@ fn form(doc: &Document, f: &Feature, state: &mut State, sketch: FeatureId, shape
         if profile::signed_area(&foot) < 0.0 {
             foot.reverse();
         }
-        state.sheets[si].panels[pi].forms.push(foot);
+        state.sheets[si].panels[pi].forms.push(Pressed { line: foot, fill: None });
         tool.push(add);
     }
+    state.tools.insert(f.id, Rc::new(Tool { solids: tool, op: Op::Add }));
+    Ok(())
+}
+
+/// What a gusset looks like cut across its ridge, which is at the top of it
+/// at zero: straight sides, and round or flat above.
+struct Ridge {
+    /// Half its width, had it sharp corners.
+    half: f64,
+    top: f64,
+    draft: f64,
+    /// The radius of its corners, and how much of the sides they take.
+    round: f64,
+    tangent: f64,
+}
+
+impl Ridge {
+    fn of(width: f64, flat: Option<f64>, draft: f64) -> Result<Ridge, String> {
+        let half = width / 2.0;
+        let turn = ((std::f64::consts::FRAC_PI_2 - draft) / 2.0).tan();
+        let round = flat.unwrap_or(half / turn);
+        if round * turn > half + 1e-9 {
+            return Err("The edge fillet is larger than half the width of the gusset.".into());
+        }
+        Ok(Ridge { half, top: 0.0, draft, round, tangent: round * turn })
+    }
+
+    /// Its inside, for a wall so thick.
+    fn inner(&self, th: f64) -> Result<Ridge, String> {
+        let half = self.half + th * self.draft.tan() - th / self.draft.cos();
+        let all_round = self.half - self.tangent < 1e-9;
+        if half < 0.02 * self.half || (all_round && self.round <= th * 1.001) {
+            return Err("The indent is too narrow for this thickness.".into());
+        }
+        let round = (self.round - th).max(0.0);
+        let turn = ((std::f64::consts::FRAC_PI_2 - self.draft) / 2.0).tan();
+        Ok(Ridge { half, top: -th, draft: self.draft, round, tangent: if all_round { half } else { round * turn } })
+    }
+
+    fn wide(&self, deep: f64) -> f64 {
+        self.half + (deep + self.top) * self.draft.tan()
+    }
+
+    fn side(&self) -> DVec2 {
+        DVec2::new(self.draft.sin(), -self.draft.cos())
+    }
+
+    /// The middle of its corner on the right.
+    fn center(&self) -> DVec2 {
+        DVec2::new(self.half - self.tangent, self.top - self.round)
+    }
+
+    /// Down to so deep.
+    fn outline(&self, deep: f64) -> Vec<Seg> {
+        let flip = |q: DVec2| DVec2::new(-q.x, q.y);
+        let foot = DVec2::new(self.wide(deep), -deep);
+        let corner = DVec2::new(self.half, self.top);
+        let (p, q, c) = (corner + self.side() * self.tangent, corner - DVec2::X * self.tangent, self.center());
+        let mut v = vec![Seg::Line(flip(foot), foot), Seg::Line(foot, p)];
+        if q.x < 1e-9 && self.round > 0.0 {
+            v.push(Seg::Arc { start: p, mid: DVec2::new(0.0, self.top), end: flip(p), center: DVec2::new(0.0, c.y) });
+        } else {
+            let mid = |c: DVec2, a: DVec2, b: DVec2| c + ((a - c) + (b - c)).normalize() * self.round;
+            if self.round > 1e-6 {
+                v.push(Seg::Arc { start: p, mid: mid(c, p, q), end: q, center: c });
+            }
+            v.push(Seg::Line(q, flip(q)));
+            if self.round > 1e-6 {
+                v.push(Seg::Arc { start: flip(q), mid: flip(mid(c, p, q)), end: flip(p), center: flip(c) });
+            }
+        }
+        v.push(Seg::Line(flip(p), flip(foot)));
+        v
+    }
+
+    /// Is a point on its outline (which goes on downward)?
+    fn has(&self, q: DVec2) -> bool {
+        let q = DVec2::new(q.x.abs(), q.y);
+        let from = q - DVec2::new(self.half, self.top);
+        let low = from.dot(self.side());
+        const NEAR: f64 = 1e-4;
+        (low > self.tangent - NEAR && cross(from, self.side()).abs() < NEAR)
+            || (q.y - self.top).abs() < NEAR && q.x < self.half - self.tangent + NEAR
+            || self.round > 1e-6 && low < self.tangent + NEAR && ((q - self.center()).length() - self.round).abs() < NEAR
+    }
+}
+
+/// Gussets pressed over a bend from outside: on its inner side they stand
+/// between the two flanges like a rib, on the outer side they are hollow, so
+/// that the sheet stays as thick all over.
+fn gusset(f: &Feature, state: &mut State, faces: &[Option<FaceRef>; 2], how: &SheetGussetHow) -> Result<(), String> {
+    latest(state)?;
+    let [Some(fa), Some(fb)] = faces else { return Err("Select the flat faces on the two sides of a bend.".into()) };
+    let info = faces_of(state.all());
+    let mut on = vec![];
+    for r in [fa, fb] {
+        let face = resolve_face(&info, r).ok_or("A selected face no longer exists.")?;
+        let found = if face.planar { on_panel(state, r.point, DVec3::ZERO).or_else(|| on_panel(state, face.center, DVec3::ZERO)) } else { None };
+        on.push(found.ok_or("The faces must be flat faces of the sheet, on the two sides of a bend.")?);
+    }
+    let ((si, p1), (sj, p2)) = (on[0], on[1]);
+    let sheet = state.sheets[si].clone();
+    let between = |parent: usize, child: usize| sheet.panels[child].from.as_ref().is_some_and(|c| c.parent == parent);
+    let (child, turned) = match (between(p1, p2), between(p2, p1)) {
+        _ if si != sj => return Err("The faces belong to different sheets.".into()),
+        (true, _) => (p2, false),
+        (_, true) => (p1, true),
+        _ => return Err("There is no bend between these faces.".into()),
+    };
+    let at = sheet.body(state).ok_or("The sheet no longer exists.")?;
+    let c = sheet.panels[child].from.clone().unwrap();
+    if c.flat.is_some() {
+        return Err("The bend is laid flat. Put the gusset after Fold.".into());
+    }
+    let (t, r, turn) = (sheet.t, c.radius, c.angle);
+    let th = how.thickness.unwrap_or(t);
+    if turn > 170f64.to_radians() || turn < 5f64.to_radians() {
+        return Err("The bend must turn by 5 to 170 degrees for a gusset.".into());
+    }
+    if !(how.width > 0.0 && th > 0.0) {
+        return Err("The sizes must be greater than zero.".into());
+    }
+    let draft = how.draft_deg.unwrap_or(0.0);
+    if !(0.0..=60.0).contains(&draft) {
+        return Err("The side face draft must be from 0 to 60 degrees.".into());
+    }
+    // Seen along the bend, from its middle: x away from the first flange, y
+    // to the inner side.
+    let parent = sheet.panels[c.parent].frame;
+    let dir = |v: DVec2| parent.x * v.x + parent.y * v.y;
+    let (e, w, n) = (dir(c.e), dir(c.w), parent.normal());
+    let inward = if c.up { n } else { -n };
+    let start = parent.to_world(c.a) + if c.up { n * t } else { DVec3::ZERO };
+    let axis = start + inward * r;
+    let ahead = DVec2::new(turn.cos(), turn.sin());
+    let last = DVec2::new(turn.sin(), -turn.cos());
+    let tangent = r * (turn / 2.0).tan();
+    let sharp = DVec2::new(tangent, -r);
+    let (l1, l2) = match how.depth {
+        Some(d) => (d / (turn / 2.0).sin(), d / (turn / 2.0).sin()),
+        None if turned => (how.d2, how.d1),
+        None => (how.d1, how.d2),
+    };
+    if l1.min(l2) <= tangent + 0.01 {
+        return Err("The gusset does not reach beyond the bend. Make it larger.".into());
+    }
+    let (from, to) = (sharp - DVec2::X * l1, sharp + ahead * l2);
+    let along = (to - from).normalize();
+    let up = { let v = DVec2::new(-along.y, along.x); if v.dot(from - sharp) < 0.0 { -v } else { v } };
+    let high = (from - sharp).dot(up);
+    let ridge = Ridge::of(how.width, how.flat, draft.to_radians())?;
+    let inner = ridge.inner(th)?;
+    // Past the outside of the sheet.
+    let deep = from.dot(up) + r + 1.5 * t + 1.0;
+    let big = (l1.max(l2) + deep) * 3.0;
+    let reach = ridge.wide(deep) + 1.0;
+    let seen = |s: f64| Frame { origin: axis + e * s, x: w, y: inward };
+    let side = seen(0.0).normal();
+    // The room inside of the sheet's inner face set so far into it.
+    let room = |s: f64, off: f64| -> Result<Solid, String> {
+        let rho = r + off;
+        let (a, b) = (DVec2::new(0.0, -rho), last * rho);
+        let mid = DVec2::new((turn / 2.0).sin(), -(turn / 2.0).cos()) * rho;
+        let (p, q) = (a - DVec2::X * big, b + ahead * big);
+        let outer = vec![Seg::Line(p, a), Seg::Arc { start: a, mid, end: b, center: DVec2::ZERO }, Seg::Line(b, q), Seg::Line(q, p)];
+        let edges = region_edges(&Region { outer, holes: vec![] }, &seen(s), side * -reach)?;
+        Solid::extrude(&edges, k(side * (2.0 * reach))).map_err(|e| format!("{e:?}"))
+    };
+    let world = |s: f64, q: DVec2| seen(s).to_world(q);
+    let beam = |s: f64, ridge: &Ridge| -> Result<Solid, String> {
+        let origin = world(s, from);
+        let g = world(s, to) - origin;
+        let g = g.normalize();
+        let f = Frame { origin, x: side, y: world(s, from + up) - origin };
+        let edges = region_edges(&Region { outer: ridge.outline(deep), holes: vec![] }, &f, g * -big)?;
+        Solid::extrude(&edges, k(g * (2.0 * big + from.distance(to)))).map_err(|e| format!("{e:?}"))
+    };
+    let count = how.count.round().max(1.0) as usize;
+    let span = how.spacing * (count - 1) as f64;
+    if count > 1 && how.spacing < 2.0 * ridge.wide(from.dot(up) + r + t) {
+        return Err("The gussets run into each other. Set them further apart.".into());
+    }
+    // (Its width at the bend, where it is widest.)
+    let near = from.dot(up) + r + t;
+    let half = ridge.wide(near);
+    let first = match how.at {
+        GussetAt::Start => half,
+        GussetAt::Middle => (c.width - span) / 2.0,
+        GussetAt::End => c.width - span - half,
+    } + how.offset;
+    let within = |p: &Panel, q: DVec2| (0..p.outline.len()).filter(|i| {
+        let (u, v) = (p.outline[*i], p.outline[(*i + 1) % p.outline.len()]);
+        (u.y > q.y) != (v.y > q.y) && q.x < (v.x - u.x) * (q.y - u.y) / (v.y - u.y) + u.x
+    }).count() % 2 == 1;
+    let round = profile::loop_polygon(&ridge.outline(deep));
+    let mut body = b(&state.body[at]);
+    let mut tool = vec![];
+    let mut spots = vec![];
+    for i in 0..count {
+        let s = first + how.spacing * i as f64;
+        if s - half < -1e-6 || s + half > c.width + 1e-6 {
+            return Err("The gusset does not fit on the bend there.".into());
+        }
+        // Its outline on each flange, and where it meets the bend.
+        let mut ends = [(0.0, 0.0); 2];
+        for (which, (l, out, panel)) in [(l1, -DVec2::X, c.parent), (l2, ahead, child)].into_iter().enumerate() {
+            let slope = high / l;
+            let floor = (l - tangent) * slope;
+            let mut v: Vec<DVec2> = round.iter().copied().filter(|q| -q.y < floor - 1e-9).collect();
+            // (Beginning after the gap that leaves below.)
+            let gap = (0..v.len()).max_by(|a, b| v[*a].distance(v[(*a + 1) % v.len()]).total_cmp(&v[*b].distance(v[(*b + 1) % v.len()]))).map_or(0, |g| g + 1);
+            let len = v.len().max(1);
+            v.rotate_left(gap % len);
+            let edge = ridge.wide(floor) * v.first().map_or(1.0, |q| q.x.signum());
+            v.insert(0, DVec2::new(edge, -floor));
+            v.push(DVec2::new(-edge, -floor));
+            ends[which] = (s - edge.abs(), s + edge.abs());
+            let p = &mut state.sheets[si].panels[panel];
+            let mut foot: Vec<DVec2> = v.iter().map(|q| p.frame.to_local(world(s, sharp + out * (l + q.y / slope)) + side * q.x)).collect();
+            let middle = foot.iter().copied().sum::<DVec2>() / foot.len() as f64;
+            if !foot.iter().all(|q| within(p, q.lerp(middle, 1e-4))) {
+                return Err("The gusset does not fit on the flanges there. Make it smaller, or move it.".into());
+            }
+            if profile::signed_area(&foot) < 0.0 {
+                foot.reverse();
+            }
+            // On the outside of the sheet its hollow may reach further.
+            let more = how.outer_fillet.unwrap_or(0.0) + (t * (1.0 - slope * slope).max(0.0).sqrt() / slope - th / slope).max(0.0) + 0.01;
+            let away = p.frame.to_local(world(s, sharp + out * l)) - p.frame.to_local(world(s, sharp));
+            let away = away.normalize();
+            let bend_at = p.frame.to_local(world(s, sharp + out * tangent)).dot(away);
+            let (lo, hi) = p.outline.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(a, c), q| (a.min(*q), c.max(*q)));
+            let mut fill = vec![lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)];
+            for i in 0..24 {
+                let w = -DVec2::from_angle(std::f64::consts::TAU * i as f64 / 24.0).rotate(away);
+                let reach = foot.iter().map(|q| w.dot(*q)).fold(f64::MAX, f64::min) - more;
+                fill = clip(&fill, w, reach);
+            }
+            fill = clip(&fill, away, bend_at);
+            p.forms.push(Pressed { line: foot, fill: Some(fill) });
+        }
+        let one = |v: Vec<Solid>| if v.len() == 1 { Ok(v.into_iter().next().unwrap()) } else { Err("The gusset does not fit there.".to_string()) };
+        let add = one(bodies_of(b(&beam(s, &ridge)?) * b(&room(s, 1e-3)?))?)?;
+        let cut = one(bodies_of(b(&beam(s, &inner)?) * b(&room(s, t * 1.2 + 0.01)?))?)?;
+        body = body + b(&add) - b(&cut);
+        tool.push(add);
+        spots.push(s);
+        if let Some(c) = &mut state.sheets[si].panels[child].from {
+            let wide = half + how.outer_fillet.unwrap_or(0.0);
+            c.over.push(Over { wide: (s - wide, s + wide), ends });
+        }
+    }
+    let made = cleaned(bodies_of(body)?);
+    let [one] = &made[..] else { return Err("The gusset does not fit there.".into()) };
+    let mut made = one.clone();
+    // Where they meet the sheet: inside the bend, and around the hollow.
+    let from_inner = |q: DVec2| if q.x < 0.0 { r + q.y } else if cross(last, q) < 0.0 { r - q.length() } else { r - q.dot(last) };
+    for (radius, ridge, off) in [(how.inner_fillet, &ridge, 0.0), (how.outer_fillet, &inner, -t)] {
+        let Some(radius) = radius.filter(|r| *r > 1e-6) else { continue };
+        let meets = |q: DVec3| spots.iter().any(|s| {
+            let q = q - (axis + e * *s);
+            let flat = DVec2::new(q.dot(w), q.dot(inward));
+            (from_inner(flat) - off).abs() < 1e-4 && ridge.has(DVec2::new(q.dot(side), (flat - from).dot(up)))
+        });
+        let next = {
+            // (Between their points too: a straight edge has only its ends.)
+            let along = |e: &Edge| { let p = polyline(e); p.len() != 2 || meets((p[0] + p[1]) / 2.0) };
+            let picked: Vec<&Edge> = made.iter_edge().filter(|e| polyline(e).into_iter().all(meets) && along(e)).collect();
+            if picked.is_empty() {
+                return Err("The fillet of the gusset found no edges.".into());
+            }
+            let long: f64 = picked.iter().map(|e| polyline(e).windows(2).map(|w| w[0].distance(w[1])).sum::<f64>()).sum();
+            // (A round fills a corner, or takes an edge off, by about a fifth
+            // of its square. What is far from that is a broken body.)
+            let more = |s: &Solid| (s.volume() - made.volume()) * if off < 0.0 { -1.0 } else { 1.0 };
+            made.fillet_edges(radius, picked).ok().and_then(|s| sound(s, "fillet").ok()).filter(|s| (0.0..long * radius * radius).contains(&more(s))).ok_or("The gusset cannot be rounded by that radius where it meets the sheet. Try a smaller fillet.")?
+        };
+        made = next;
+    }
+    state.body[at] = made;
     state.tools.insert(f.id, Rc::new(Tool { solids: tool, op: Op::Add }));
     Ok(())
 }
@@ -1907,7 +2241,7 @@ fn lofted(doc: &Document, f: &Feature, state: &mut State, from: FeatureId, to: F
                     return Err("Two facets do not meet along their bend. Use a smaller radius or fewer facets.".into());
                 }
                 let a = ed * lo + into * edge;
-                let c = Bend { parent: i - 1, a, e: ed, w: into, width: hi - lo, up, angle, radius: r, flat: None };
+                let c = Bend { parent: i - 1, a, e: ed, w: into, width: hi - lo, up, angle, radius: r, flat: None, over: vec![] };
                 let next = c.next(&lf, t);
                 // The facet as seen from where the bend leaves off.
                 let outline: Vec<DVec2> = poly.iter().map(|q| next.to_local(frame0.to_world(*q))).collect();
@@ -2430,7 +2764,7 @@ fn convert(f: &Feature, state: &mut State, face: &Option<FaceRef>, r: f64, kf: f
                     return Err("Two walls leave no room for the bend between them. Try a smaller bend radius.".into());
                 }
                 let a = pf.to_local(j.e0 - j.out * j.back + e3 * lo);
-                let c = Bend { parent: pi, a, e: e2, w: w2, width: hi - lo, up: j.up, angle: j.angle, radius: r, flat: None };
+                let c = Bend { parent: pi, a, e: e2, w: w2, width: hi - lo, up: j.up, angle: j.angle, radius: r, flat: None, over: vec![] };
                 let next = c.next(&pf, t);
                 if next.normal().dot(n) < 0.999 || (polys[w][0] - next.origin).dot(n).abs() > 1e-4 {
                     return Err("The walls could not be unfolded from the fixed face.".into());

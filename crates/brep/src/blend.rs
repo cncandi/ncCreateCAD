@@ -80,6 +80,10 @@ pub fn chain(b: &Body, uses: &Uses, from: &[(E, Cut)]) -> Vec<(E, Cut)> {
         }
         for k in 0..2 {
             let v = &e.v[k];
+            // (Where the faces touch, it has come to its end.)
+            if s.f[0].normal(v.p).angle_between(s.f[1].normal(v.p)) <= 1e-3 {
+                continue;
+            }
             let d = e.c.tangent(if k == 0 { e.a } else { e.b }) * if k == 0 { -1.0 } else { 1.0 };
             for g in &at[&Arc::as_ptr(v)] {
                 if Arc::ptr_eq(g, &e) || has(&out, g) || g.closed() {
@@ -674,8 +678,13 @@ const FLAT: f64 = 8e-3;
 /// Do all of this to a body.
 pub fn blend(b: &Body, cuts: &[(E, Cut)]) -> Res<crate::boolean::Made> {
     let all = chain(b, &b.uses(), cuts);
+    // (Straight on through rounds that stand out as it does, or are cut in as
+    // it is, leaves a sharp line on them, where it works.)
+    if all.iter().all(|x| matches!(x.1, Cut::Round(..))) && let Some(m) = before_the_small(b, &all, true) {
+        return Ok(m);
+    }
     if let Some(m) = in_turn(b, &all) {
-        return in_one(b, attached(b, m), &all).map(faded).map(joined);
+        return in_one(b, attached(b, only_there(b, m, &all)), &all).map(faded).map(joined);
     }
     let mut left = 0;
     let m = blend_but(b, &all, &[], 1e-5, &mut left);
@@ -685,7 +694,7 @@ pub fn blend(b: &Body, cuts: &[(E, Cut)]) -> Res<crate::boolean::Made> {
         Err(_) if !crate::many::stopped() && left > 0 => blend_but(b, &all, &[], FLAT, &mut 0).or(m),
         _ => m,
     }
-    .and_then(|m| in_one(b, attached(b, m), &all).map(faded).map(joined))
+    .and_then(|m| in_one(b, attached(b, only_there(b, m, &all)), &all).map(faded).map(joined))
     .or_else(|why| match if crate::many::stopped() { None } else { without_strips(b, &all) } {
         Some((c, all, was)) => {
             let mut m = blend(&c, &all).map_err(|_| why)?;
@@ -695,6 +704,143 @@ pub fn blend(b: &Body, cuts: &[(E, Cut)]) -> Res<crate::boolean::Made> {
         None => Err(why),
     })
     .or_else(|why| if crate::many::stopped() { None } else { over_corners(b, &all, true) }.ok_or(why))
+    .or_else(|why| if crate::many::stopped() { None } else { before_the_small(b, &all, false) }.ok_or(why))
+}
+
+/// Where an edge ends between two smaller rounds that meet in a mitre there
+/// (an upright edge of a box whose top is rounded already): nothing larger
+/// fits in between those. It is done as if it had come first: the small
+/// rounds go, the edge gets what it is to get, and the small ones are made
+/// again, round it now. With `alike` only where they stand out as the edge does,
+/// or are cut in as it is. `None` if there are none, or it does not work out.
+fn before_the_small(b: &Body, all: &[(E, Cut)], alike: bool) -> Option<crate::boolean::Made> {
+    use crate::{boolean::valid, moved::{To, change}};
+    if !b.closed() {
+        return None;
+    }
+    let uses = b.uses();
+    let seams: Vec<(Seam, Cut)> = all.iter().filter_map(|(e, c)| Some((seam(b, &uses, e)?, *c))).collect();
+    let radius = |f: &F| match &f.s { Surf::Cylinder { r, .. } => Some(*r), Surf::Torus { t, .. } => Some(*t), _ => None };
+    // The faces a face goes on into smoothly, and the others beside it.
+    let beside = |i: usize| -> (Vec<usize>, Vec<usize>) {
+        let f = &b.faces[i];
+        let (mut on, mut not) = (vec![], vec![]);
+        for c in f.cos() {
+            for u in uses.get(&Arc::as_ptr(&c.e)).into_iter().flatten().filter(|u| u.0 != i) {
+                let g = &b.faces[u.0];
+                let m = c.e.mid();
+                let to = if f.normal(m).dot(g.normal(m)) > 1.0 - 1e-6 { &mut on } else { &mut not };
+                if !to.contains(&u.0) {
+                    to.push(u.0);
+                }
+            }
+        }
+        (on, not)
+    };
+    // A round between just two others, and whether it stands out.
+    let round = |i: usize| -> Option<(f64, [usize; 2], bool)> {
+        let r = radius(&b.faces[i])?;
+        let [p, q] = beside(i).0[..] else { return None };
+        let f = &b.faces[i];
+        let o = f.inner();
+        let n = f.normal(o);
+        // (Its middle lies within where it stands out.)
+        let c = match &f.s {
+            Surf::Cylinder { f: a, .. } => a.o + a.z * (o - a.o).dot(a.z),
+            Surf::Torus { f: a, r, .. } => { let d = o - a.o; a.o + (d - a.z * d.dot(a.z)).normalize_or_zero() * *r }
+            _ => return None,
+        };
+        Some((r, [p, q], (c - o).dot(n) < 0.0))
+    };
+    let mut near: Vec<(usize, f64, [usize; 2], bool)> = vec![];
+    for (s, c) in seams.iter().filter(|x| !x.0.e.closed()) {
+        for v in &s.e.v {
+            let at: Vec<usize> = (0..b.faces.len()).filter(|i| b.faces[*i].cos().any(|c| c.e.v.iter().any(|w| Arc::ptr_eq(v, w)))).collect();
+            let two: Vec<_> = at.iter().filter(|i| !s.f.iter().any(|f| f.id == b.faces[**i].id)).filter_map(|i| {
+                let (r, on, out) = round(*i)?;
+                (r < size(c) && (!alike || out == s.convex) && s.f.iter().any(|f| on.iter().any(|k| b.faces[*k].id == f.id))).then_some((*i, r, on, out))
+            }).collect();
+            if two.len() == 2 && (two[0].1 - two[1].1).abs() < 1e-6 && two[0].3 == two[1].3 {
+                near.extend(two);
+            }
+        }
+    }
+    near.sort_by_key(|x| x.0);
+    near.dedup_by_key(|x| x.0);
+    if near.is_empty() {
+        return None;
+    }
+    // Those the rounds meet at their other ends, all the way round, or else
+    // these alone.
+    let mut ring = near.clone();
+    let mut i = 0;
+    while i < ring.len() {
+        let (k, r, _, out) = ring[i];
+        i += 1;
+        let (on, not) = beside(k);
+        for g in on.into_iter().chain(not) {
+            if !ring.iter().any(|x| x.0 == g) && let Some((q, on, o)) = round(g) && o == out && (q - r).abs() < 1e-6 {
+                ring.push((g, q, on, out));
+            }
+        }
+    }
+    let some = near.len() < ring.len();
+    [Some(ring), some.then_some(near)].into_iter().flatten().find_map(|small| {
+        if crate::many::stopped() {
+            return None;
+        }
+        let gone = |i: usize| small.iter().any(|x| x.0 == i);
+        if small.iter().any(|x| x.2.iter().any(|k| gone(*k))) {
+            return None;
+        }
+        let to: Vec<To> = (0..b.faces.len()).map(|i| if gone(i) { To::Gone } else { To::Same }).collect();
+        let sharp = change(b, &to).ok()?;
+        let of: HashMap<u64, u64> = sharp.from.iter().map(|x| (x[0], x[1])).collect();
+        let (now, edges) = (sharp.body.uses(), sharp.body.edges());
+        // (An edge goes on smoothly into the mitre, which is gone.)
+        let cuts = seams.iter().filter(|x| !x.0.f.iter().any(|f| small.iter().any(|y| b.faces[y.0].id == f.id))).map(|(s, c)| {
+            let m = s.e.mid();
+            edges.iter().filter(|e| e.near(m).1 < 1e-5).find_map(|e| {
+                let z = seam(&sharp.body, &now, e)?;
+                let own = |k: usize, i: usize| of.get(&z.f[k].id) == Some(&s.f[i].id);
+                let same = own(0, 0) && own(1, 1);
+                (same || own(0, 1) && own(1, 0)).then(|| (e.clone(), match *c { Cut::Slope(x, y) if !same => Cut::Slope(y, x), Cut::Round(x, y) if !same => Cut::Round(y, x), c => c }))
+            })
+        }).collect::<Option<Vec<_>>>()?;
+        let one = blend(&sharp.body, &cuts).ok()?;
+        // The small ones again: between what each lay between, and between
+        // what is new and the face that they had in common.
+        let was: HashMap<u64, u64> = one.from.iter().filter_map(|x| Some((x[0], *of.get(&x[1])?))).collect();
+        let uses = one.body.uses();
+        let far = seams.iter().map(|x| size(&x.1)).fold(0.0, f64::max) * 2.0;
+        let mut again: Vec<(E, Cut)> = vec![];
+        for e in one.body.edges() {
+            let Some(z) = seam(&one.body, &uses, &e) else { continue };
+            let is = |k: usize, i: usize| was.get(&z.f[k].id) == Some(&b.faces[i].id);
+            let new = |k: usize| !was.contains_key(&z.f[k].id);
+            let r = small.iter().find(|(i, r, [p, q], out)| {
+                *out == z.convex && b.faces[*i].bbox().grow(far + r).has(e.mid())
+                    && [(p, q), (q, p)].iter().any(|(p, q)| is(0, **p) && (is(1, **q) || new(1)) || is(1, **p) && new(0))
+            }).map(|x| x.1);
+            if let Some(r) = r {
+                again.push((e, Cut::Round(r, r)));
+            }
+        }
+        if again.len() < small.len() {
+            return None;
+        }
+        let mut m = blend(&one.body, &again).ok()?;
+        let more = m.body.volume() - b.volume();
+        let out = seams.iter().all(|x| x.0.convex);
+        let mixed = !out && seams.iter().any(|x| x.0.convex) || small.iter().any(|x| x.3 != out);
+        if !mixed && (more < 0.0) != out || m.body.solids().len() != b.solids().len() || valid(&m.body).is_err() {
+            return None;
+        }
+        m.from = m.from.iter().filter_map(|x| Some([x[0], *was.get(&x[1])?])).collect();
+        m.from.sort_unstable();
+        m.from.dedup();
+        Some(m)
+    })
 }
 
 /// The same where some of the edges stand out and others are cut in, but no two
@@ -924,6 +1070,54 @@ fn without_strips(b: &Body, all: &[(E, Cut)]) -> Option<(Body, Vec<(E, Cut)>, Ve
         Some((g, k))
     }).collect::<Option<Vec<_>>>()?;
     Some((c, all, was))
+}
+
+/// What is taken off or filled in goes straight on past the end of an edge, and
+/// may come upon another part of the body beyond a gap (the next tooth of a
+/// gear): only what lies at the edges themselves is done.
+fn only_there(b: &Body, m: crate::boolean::Made, all: &[(E, Cut)]) -> crate::boolean::Made {
+    let own: HashSet<u64> = m.from.iter().map(|x| x[0]).collect();
+    let new: Vec<&F> = m.body.faces.iter().filter(|f| !own.contains(&f.id)).collect();
+    if new.len() < 2 || !b.closed() {
+        return m;
+    }
+    // How many groups there are of what hangs together at its ends.
+    let groups = |of: Vec<Vec<*const Vert>>| {
+        let mut sets: Vec<HashSet<*const Vert>> = vec![];
+        for v in of {
+            let (with, mut rest): (Vec<_>, Vec<_>) = sets.into_iter().partition(|s| v.iter().any(|x| s.contains(x)));
+            rest.push(with.into_iter().flatten().chain(v).collect());
+            sets = rest;
+        }
+        sets.len()
+    };
+    let ends = |e: &E| e.v.iter().map(Arc::as_ptr).collect::<Vec<_>>();
+    if groups(new.iter().map(|f| f.cos().flat_map(|c| ends(&c.e)).collect()).collect()) <= groups(all.iter().map(|x| ends(&x.0)).collect()) {
+        return m;
+    }
+    let uses = b.uses();
+    let kinds: Vec<bool> = all.iter().filter_map(|x| Some(seam(b, &uses, &x.0)?.convex)).collect();
+    let Some(out) = kinds.first().copied().filter(|k| kinds.iter().all(|x| x == k)) else { return m };
+    let bits = if out { combine(b, &m.body, Op::Cut) } else { combine(&m.body, b, Op::Cut) };
+    let Ok(bits) = bits else { return m };
+    let bits = bits.body.solids();
+    let at = |p: &Body| all.iter().any(|(e, _)| (1..8).any(|k| {
+        let q = e.c.p(e.a + (e.b - e.a) * k as f64 / 8.0);
+        p.faces.iter().any(|f| f.bbox().grow(1e-5).has(q) && f.nearest(q).distance(q) < 1e-5)
+    }));
+    let here: Vec<bool> = bits.iter().map(at).collect();
+    if !here.contains(&true) || !here.contains(&false) {
+        return m;
+    }
+    let tool = Body::new(bits.into_iter().zip(here).filter(|x| x.1).flat_map(|x| x.0.faces).collect());
+    match combine(b, &tool, if out { Op::Cut } else { Op::Join }) {
+        Ok(mut x) if crate::boolean::valid(&x.body).is_ok() => {
+            let was: HashSet<u64> = b.faces.iter().map(|f| f.id).collect();
+            x.from.retain(|p| was.contains(&p[1]));
+            x
+        }
+        _ => m,
+    }
 }
 
 /// Only what has not come apart: one deeper than the wall behind it is thick
@@ -1608,6 +1802,14 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
                 t[k] += more / s.e.c.eval(t[k])[1].length() * if k == 0 { -1.0 } else { 1.0 };
                 continue;
             }
+            // (Where the faces touch at its end, as where two tubes of one size
+            // cross, there is nothing there to go on with, whatever comes next.)
+            if s.f[0].normal(v.p).angle_between(s.f[1].normal(v.p)) <= 1e-3
+                && let Some(to) = dies(&along, k)
+            {
+                t[k] = to;
+                continue;
+            }
             if let Some(x) = others.iter().find(|x| x.0.cross(out).length() < 1e-5 && x.0.dot(out) > 0.0) {
                 if let Some(to) = handed(b, &uses, &along, x.1, x.2, v, t[k], out) {
                     t[k] = to;
@@ -1787,6 +1989,15 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
                     }
                     far = lo;
                 }
+            }
+            // Nor on to where the ball jumps over to another part of the faces.
+            let steps: Vec<Option<Section>> = (0..=32).map(|i| along.section(t[k] + by * far * i as f64 / 32.0)).collect();
+            let jumps = |w: &[Option<Section>]| match (&w[0], &w[1]) {
+                (Some(x), Some(y)) => (0..2).any(|i| x.p[i].distance(y.p[i]) > 4.0 * x.e.distance(y.e) + 0.25 * l),
+                _ => true,
+            };
+            if more > 0.0 && let Some(i) = steps.windows(2).position(jumps) && i >= 16 {
+                far *= (i - 1) as f64 / 32.0;
             }
             t[k] += by * far;
             // (Not into a wall: there it is to go on.)
@@ -1983,7 +2194,7 @@ fn blend_but(b: &Body, all: &[(E, Cut)], ends: &[(DVec3, Option<F>)], least: f64
             });
         }
     }
-    let (tidy, new) = crate::clean::edges(&made.body, true);
+    let (tidy, new) = crate::clean::edges(&made.body, true, &|f| !origin.contains_key(&f.id));
     for (o, n) in new {
         if let Some(x) = origin.get(&o).copied() {
             origin.insert(n, x);

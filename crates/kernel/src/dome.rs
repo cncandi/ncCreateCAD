@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn bool_of(s: &Solid) -> Boolean<Solid> {
+pub(super) fn bool_of(s: &Solid) -> Boolean<Solid> {
     Boolean::<Solid>::from(s)
 }
 
@@ -16,7 +16,7 @@ fn block(f: &Frame, l: f64, w: f64, from: f64, to: f64) -> Result<Solid, String>
 }
 
 /// One body, or say what went wrong.
-fn one(v: Vec<Solid>, what: &str) -> Result<Solid, String> {
+pub(super) fn one(v: Vec<Solid>, what: &str) -> Result<Solid, String> {
     let mut v = cleaned(v);
     match v.len() {
         1 => Ok(v.remove(0)),
@@ -94,7 +94,7 @@ pub(super) fn dome(state: &mut State, faces: &[FaceRef], height: f64, reverse: b
 
 /// The thickness of a body across a flat face of it: to the nearest face
 /// that looks the other way.
-fn across(info: &[FaceInfo], solid: usize, f: &FaceInfo) -> Option<f64> {
+pub(super) fn across(info: &[FaceInfo], solid: usize, f: &FaceInfo) -> Option<f64> {
     info.iter()
         .filter(|g| g.solid == solid && g.planar && g.normal.dot(f.normal) < -0.999)
         .map(|g| (f.center - g.center).dot(f.normal))
