@@ -76,7 +76,7 @@ const TOOLS: &[Tool] = &[
     Tool { name: "fillet", about: "Round edges, or all edges of faces.", args: r#"{"edges":{"type":"array","items":{"description":"A point on the edge, [x, y, z] (it snaps to the nearest edge; a corner is refused), or an index from list_edges"}},"faces":{"type":"array","items":{"description":"A point on the face, [x, y, z] (it snaps to the nearest face), or an index from list_faces"}},"radius":{"type":"number"},"radii":{"type":"array","items":{"type":"number"},"description":"Multiple radius: one for each of edges, in order"},"end_radius":{"type":"number","description":"Variable size: the radius at the end of each edge (radius at its start)"}}"#, need: &["radius"], reads: false },
     Tool { name: "chamfer", about: "Bevel edges, or all edges of faces.", args: r#"{"edges":{"type":"array","items":{"description":"A point on the edge, [x, y, z] (it snaps to the nearest edge; a corner is refused), or an index from list_edges"}},"faces":{"type":"array","items":{"description":"A point on the face, [x, y, z] (it snaps to the nearest face), or an index from list_faces"}},"distance":{"type":"number"},"type":{"type":"string","enum":["distance","angle_distance","distance_distance"]},"angle_deg":{"type":"number","description":"angle_distance (45 if left out)"},"distance2":{"type":"number","description":"distance_distance"},"flip":{"type":"boolean","description":"Measure the distance on the other face"}}"#, need: &["distance"], reads: false },
     Tool { name: "shell", about: "Hollow the body out, leaving the given faces open.", args: r#"{"thickness":{"type":"number"},"faces":{"type":"array","items":{"description":"A point on the face, [x, y, z] (it snaps to the nearest face), or an index from list_faces"}},"outward":{"type":"boolean"}}"#, need: &["thickness"], reads: false },
-    Tool { name: "hole", about: "Holes drilled into a flat face: at position(s) [x, y, z] on the face, or at the points of a sketch on it (entities of type point).", args: r#"{"position":{"type":"array","items":{"type":"number"},"description":"[x, y, z] on the face where the hole starts"},"positions":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"Several, on one face"},"sketch":{"type":"string"},"kind":{"type":"string","enum":["simple","counterbore","countersink"]},"diameter":{"type":"number"},"depth":{"type":"number","description":"Left out: through all"},"head_diameter":{"type":"number"},"head_depth":{"type":"number"},"head_angle_deg":{"type":"number"},"size":{"type":"string","description":"Screw size, ISO (M2 to M20) or ANSI Inch (#2 to #10, 1/4 to 1): sizes the hole as the Hole Wizard does, instead of diameter"},"tapped":{"type":"boolean","description":"With size: a tap drill hole, threaded (the drawing's callout says M6 - 6H)"},"thread_depth":{"type":"number","description":"Tapped blind holes: how deep the thread goes; left out, twice the size"}}"#, need: &[], reads: false },
+    Tool { name: "hole", about: "Holes drilled into a flat face: at position(s) [x, y, z] on the face, or at the points of a sketch on it (entities of type point).", args: r#"{"position":{"type":"array","items":{"type":"number"},"description":"[x, y, z] on the face where the hole starts"},"positions":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"Several, on one face"},"sketch":{"type":"string"},"kind":{"type":"string","enum":["simple","counterbore","countersink"]},"diameter":{"type":"number"},"depth":{"type":"number","description":"Left out: through all"},"head_diameter":{"type":"number"},"head_depth":{"type":"number"},"head_angle_deg":{"type":"number"},"size":{"type":"string","description":"Screw size, ISO (M2 to M20) or ANSI Inch (#2 to #10, 1/4 to 1): sizes the hole as the Hole Wizard does, instead of diameter"},"tapped":{"type":"boolean","description":"With size: a tap drill hole, threaded (the drawing's callout says M6 - 6H)"},"thread_depth":{"type":"number","description":"Tapped blind holes: how deep the thread goes; left out, twice the size"},"clearance":{"type":"number","description":"3D printing: added to the diameter, like 0.2"},"teardrop":{"type":"string","enum":["pointed","flat"],"description":"3D printing: a roof without support over a hole that lies as it is printed"},"up":{"type":"string","enum":["+X","-X","+Y","-Y","+Z","-Z"],"description":"With teardrop: away from the print bed; left out, +Y"},"insert":{"type":"boolean","description":"With size M2 to M8: a blind hole for a brass heat-set insert"}}"#, need: &[], reads: false },
     Tool { name: "linear_pattern", about: "Repeat features in a direction.", args: r#"{"features":{"type":"array","items":{"type":"string"}},"direction":{"description":"\"x\", \"y\", \"z\" or {\"edge\": [x, y, z] on it, or index}"},"spacing":{"type":"number"},"count":{"type":"integer","description":"Including the original"},"reverse":{"type":"boolean"},"direction2":{},"spacing2":{"type":"number"},"count2":{"type":"integer"},"skip":{"type":"array","items":{"type":"array","items":{"type":"integer"}},"description":"Instances to leave out, [column, row] from 1"}}"#, need: &["features", "direction", "spacing", "count"], reads: false },
     Tool { name: "circular_pattern", about: "Repeat features around an axis.", args: r#"{"features":{"type":"array","items":{"type":"string"}},"axis":{"description":"\"x\", \"y\", \"z\" (through the origin), {\"edge\": [x, y, z] on it, or index} or {\"face\": a point on a cylinder, or its index}"},"count":{"type":"integer"},"angle_deg":{"type":"number","description":"Total angle, 360 if left out"},"skip":{"type":"array","items":{"type":"integer"},"description":"Instances to leave out, numbered from 1 (the original)"}}"#, need: &["features", "axis", "count"], reads: false },
     Tool { name: "mirror", about: "Mirror features on a plane; without features, the whole body.", args: r#"{"features":{"type":"array","items":{"type":"string"}},"plane":{"description":"As in create_sketch"}}"#, need: &["plane"], reads: false },
@@ -219,7 +219,7 @@ fn catalog() -> Vec<(String, &'static str, FeatureKind)> {
             K::DeleteBody => "Delete bodies, or keep only them.",
             K::Scale => "Make bodies larger or smaller: by one factor, or with each: [x, y, z] by one for each way (a smaller gear that keeps its width).",
             K::Rib => "A wall from an open sketch line to the body.",
-            K::Thread => "Cut a screw thread starting at a circular edge (bolts, screws, nuts).",
+            K::Thread => "Cut a screw thread starting at a circular edge (bolts, screws, nuts). how.clearance (3D printing, like 0.4): the thread of a shaft is so much thinner, of a hole so much wider.",
             K::SketchPattern => "Copies of features at the points of a sketch.",
             K::CurvePattern => "Copies of features spaced along a sketch curve.",
             K::TablePattern => "Copies of features or bodies at X Y points (points: [[x, y], ...]) in a coordinate system, or the part origin.",
@@ -2276,7 +2276,19 @@ fn build(cad: &mut Cad, kernel: &mut Kernel, tool: &str, a: Args) -> Result<Valu
             // A screw size sizes the hole as the Hole Wizard does.
             // ("M6" in capitals; inch ones as "1/4" and "#10".)
             let size = a["size"].as_str().map(|x| x.trim()).filter(|x| !x.is_empty()).map(|x| if mendy_document::extra::HOLE_SIZES_INCH.iter().any(|r| r.0 == x) { x.to_string() } else { x.to_uppercase() });
-            let mut sized = HoleParams { kind, size: size.clone().unwrap_or_default(), tapped: flag(a, "tapped"), ..HoleParams::default() };
+            let mut sized = HoleParams { kind, size: size.clone().unwrap_or_default(), tapped: flag(a, "tapped"), insert: flag(a, "insert"), ..HoleParams::default() };
+            if sized.insert && (kind != HoleType::Simple || sized.tapped || !mendy_document::extra::INSERT_SIZES.iter().any(|r| r.0 == sized.size)) {
+                return Err(format!("An insert goes in a simple hole that is not tapped, of size {}.", mendy_document::extra::INSERT_SIZES.map(|r| r.0).join(", ")));
+            }
+            let teardrop = match a["teardrop"].as_str() {
+                None => None,
+                Some(k @ ("pointed" | "flat")) => {
+                    let up = a["up"].as_str().unwrap_or("+Y");
+                    let up = mendy_document::Teardrop::UPS.iter().position(|u| u.eq_ignore_ascii_case(up)).ok_or("up: +X, -X, +Y, -Y, +Z or -Z.")?;
+                    Some(mendy_document::Teardrop { flat: k == "flat", up: up as u8, ..Default::default() })
+                }
+                Some(k) => return Err(format!("There is no teardrop {k}: pointed or flat.")),
+            };
             if let Some(n) = &size {
                 let all: Vec<&str> = [false, true].into_iter().flat_map(mendy_document::extra::hole_size_names).collect();
                 if !all.contains(&n.as_str()) {
@@ -2294,14 +2306,17 @@ fn build(cad: &mut Cad, kernel: &mut Kernel, tool: &str, a: Args) -> Result<Valu
             let (head, head_depth) = if size.is_some() { (if kind == HoleType::Countersink { sized.csk_diameter } else { sized.cbore_diameter }, sized.cbore_depth) } else { (d * 1.8, d) };
             let head = or(a, "head_diameter", head)?;
             let on = if a["sketch"].is_null() { hole_points(cad, kernel, a)? } else { sketch(cad, a)? };
-            let blind = !a["depth"].is_null();
+            let blind = sized.insert || !a["depth"].is_null();
             FeatureKind::Hole {
                 sketch: on,
                 params: HoleParams {
                     kind,
                     diameter: d,
-                    depth: or(a, "depth", 10.0)?,
+                    depth: or(a, "depth", if sized.insert { sized.depth } else { 10.0 })?,
                     through_all: !blind,
+                    clearance: or(a, "clearance", 0.0)?,
+                    teardrop,
+                    insert: sized.insert,
                     cbore_diameter: head,
                     cbore_depth: or(a, "head_depth", head_depth)?,
                     csk_diameter: head,
@@ -2363,7 +2378,7 @@ fn appearance(cad: &mut Cad, a: Args) -> Result<Value> {
         return Err("Give an appearance or a color for the faces, the body or the feature.".into());
     }
     if let Some(n) = named {
-        let mut look = if a["appearance"].is_null() { Some(looks::Appearance::plain([0.7; 3])) } else { looks::find(n) }.ok_or_else(|| format!("There is no appearance like this. There are: {}.", looks::library().into_iter().flat_map(|g| g.1).map(|a| a.name).collect::<Vec<_>>().join(", ")))?;
+        let mut look = if a["appearance"].is_null() { Some(crate::looks::plain([0.7; 3])) } else { looks::find(n) }.ok_or_else(|| format!("There is no appearance like this. There are: {}.", looks::library().into_iter().flat_map(|g| g.1).map(|a| a.name).collect::<Vec<_>>().join(", ")))?;
         if let Some(c) = a["color"].as_array().filter(|c| c.len() == 3) {
             look.color = [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(0.5) as f32);
             look = look.sound();

@@ -79,7 +79,7 @@ pub fn start_look(cad: &mut Cad, level: Level) {
         _ => None,
     });
     let now = at.filter(|_| level != Level::Part).and_then(|f| cad.looks.of(f).cloned()).or_else(|| cad.doc.look.clone());
-    let a = Appearance { color: if level == Level::Part { cad.doc.color } else { now.as_ref().map_or(cad.doc.color, |a| a.color) }, ..now.unwrap_or_else(|| Appearance::plain(cad.doc.color)) };
+    let a = Appearance { color: if level == Level::Part { cad.doc.color } else { now.as_ref().map_or(cad.doc.color, |a| a.color) }, ..now.unwrap_or_else(|| looks::plain(cad.doc.color)) };
     cad.look_edit = Some(Box::new(Edit::Look { level, a, group: 0, before: state(cad) }));
     cad.show_display = true;
 }
@@ -533,7 +533,7 @@ fn appearances(ui: &mut egui::Ui, cad: &mut Cad) {
         return;
     }
     let mut todo: Option<(Option<usize>, bool)> = None;
-    let base = Appearance { color: cad.doc.color, ..cad.doc.look.clone().unwrap_or_else(|| Appearance::plain(cad.doc.color)) };
+    let base = Appearance { color: cad.doc.color, ..cad.doc.look.clone().unwrap_or_else(|| looks::plain(cad.doc.color)) };
     let r = row(ui, &base, &format!("{}  ({})", base.name, cad.doc.name), 4.0, false);
     if r.double_clicked() {
         todo = Some((None, false));

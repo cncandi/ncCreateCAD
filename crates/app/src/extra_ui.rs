@@ -1547,6 +1547,9 @@ pub fn panel(ui: &mut egui::Ui, cad: &Cad, e: &mut Extra, focus: &mut PmFocus) -
                 how.starts = if many { n.round() as u32 } else { 1 };
                 crate::choice::reverse(ui, reverse, "Reverse direction");
             });
+            group_opt(ui, "3D Printing", |ui| {
+                crate::ui::clearance_field(ui, &mut how.clearance, 0.4, "Room for printed threads to turn: a shaft's thread is made so much thinner, a hole's so much wider. Give it to one of the two.");
+            });
         }
         Extra::SketchPattern { features, sketch, bodies } => {
             group_opt(ui, "Reference Sketch", |ui| boxed(ui, 0, &one(*sketch), "A sketch with points"));

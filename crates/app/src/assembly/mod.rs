@@ -3112,6 +3112,7 @@ pub fn paint_part(cad: &mut Cad, face: usize, level: crate::looks_ui::Level, loo
 /// Random Colors: a color of its own for each part of the assembly (or of
 /// the components picked), all in one Undo. As an appearance dropped on a
 /// part, it goes into the part: components of the same part look the same.
+/// Nothing but the color changes.
 /// `seed`: any number; another one gives other colors.
 pub fn random_colors(cad: &mut Cad, seed: f64) {
     let Some(asm) = cad.asm.as_ref() else { return };
@@ -3145,10 +3146,9 @@ pub fn random_colors(cad: &mut Cad, seed: f64) {
         let Some(slot) = asm.a.slot_mut(*id) else { continue };
         let mut doc = (*slot.doc).clone();
         doc.color = spread_color(seed, i);
-        // The finish stays; the picture on it would hide the color.
+        // Only the color: shininess, texture and the rest stay as chosen.
         if let Some(l) = &mut doc.look {
             l.color = doc.color;
-            l.texture = None;
         }
         slot.doc = Arc::new(doc);
         slot.dirty = true;
@@ -3172,7 +3172,7 @@ pub fn random_colors(cad: &mut Cad, seed: f64) {
 /// that any number of parts are as far apart as can be, in three shades.
 fn spread_color(seed: f64, i: usize) -> [f32; 3] {
     let hue = (seed * 7.318 + i as f64 * 0.618_033_988_75).rem_euclid(1.0) * 6.0;
-    let (sat, val) = [(0.62, 0.90), (0.78, 0.68), (0.42, 0.95)][i % 3];
+    let (sat, val) = [(0.70, 0.86), (0.80, 0.62), (0.58, 0.76)][i % 3];
     [5.0, 3.0, 1.0].map(|n: f64| {
         let k = (n + hue) % 6.0;
         (val - val * sat * k.min(4.0 - k).clamp(0.0, 1.0)) as f32

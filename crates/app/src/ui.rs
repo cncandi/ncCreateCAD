@@ -4580,8 +4580,19 @@ fn hole_tabs(ui: &mut egui::Ui, positions: bool) -> Option<bool> {
 }
 
 /// The Type tab of the Hole Wizard: what kind of hole, for which screw.
+/// "Clearance", off until it is ticked; `new` is what it begins with.
+pub fn clearance_field(ui: &mut egui::Ui, v: &mut f64, new: f64, tip: &str) {
+    let mut on = *v != 0.0;
+    if ui.checkbox(&mut on, "Clearance").on_hover_text(tip).changed() {
+        *v = if on { new } else { 0.0 };
+    }
+    if on {
+        num_field(ui, "Clearance (diameter)", v, 0.01, 0.01..=5.0, "mm");
+    }
+}
+
 pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
-    let before = (params.kind, params.size.clone(), params.fit, params.tapped);
+    let before = (params.kind, params.size.clone(), params.fit, params.tapped, params.insert);
     let inch = params.inch;
     group_opt(ui, "Hole Type", |ui| {
         choices(ui, &mut params.kind, &[
@@ -4616,10 +4627,19 @@ pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
                         let _ = ui.selectable_label(true, name);
                     })
                 }
-                HoleType::Simple => combo(ui, "hole_kind", if params.tapped { "Tap Drills" } else { "Screw Clearances" }, |ui| {
-                    ui.selectable_value(&mut params.tapped, false, "Screw Clearances");
-                    ui.selectable_value(&mut params.tapped, true, "Tap Drills");
-                }),
+                HoleType::Simple => {
+                    let mut now = (params.tapped, params.insert);
+                    combo(ui, "hole_kind", if now.1 { "Heat-Set Inserts" } else if now.0 { "Tap Drills" } else { "Screw Clearances" }, |ui| {
+                        ui.selectable_value(&mut now, (false, false), "Screw Clearances");
+                        ui.selectable_value(&mut now, (true, false), "Tap Drills");
+                        ui.selectable_value(&mut now, (false, true), "Heat-Set Inserts").on_hover_text("For brass inserts melted into 3D printed parts. Makers differ a little: check the chart of yours.");
+                    });
+                    // An insert sits in a blind hole, a little deeper than it.
+                    if now.1 && !params.insert {
+                        (params.through_all, params.up_to_next) = (false, false);
+                    }
+                    (params.tapped, params.insert) = now;
+                }
             }
         });
     });
@@ -4628,7 +4648,8 @@ pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
             name_cell(ui, "Size");
             let shown = if params.size.is_empty() { "Custom".to_string() } else { params.size.clone() };
             combo(ui, "hole_size", &shown, |ui| {
-                for name in mendy_document::extra::hole_size_names(params.inch) {
+                let names: Vec<&str> = if params.insert && params.kind == HoleType::Simple { mendy_document::extra::INSERT_SIZES.iter().map(|r| r.0).collect() } else { mendy_document::extra::hole_size_names(params.inch) };
+                for name in names {
                     if ui.selectable_label(params.size == name, name).clicked() {
                         params.size = name.to_string();
                     }
@@ -4636,7 +4657,7 @@ pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
             });
         });
         let clearance = !(params.kind == HoleType::Simple && params.tapped);
-        if clearance {
+        if clearance && !(params.kind == HoleType::Simple && params.insert) {
             field_row(ui, |ui| {
                 name_cell(ui, "Fit");
                 let names = ["Close", "Normal", "Loose"];
@@ -4700,7 +4721,9 @@ pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
                     params.thread_depth = deep.clamp(0.01, params.depth);
                 }
             }
-            ui.checkbox(&mut params.drill_tip, "Drill point at the bottom (118°)");
+            if params.teardrop.is_none() {
+                ui.checkbox(&mut params.drill_tip, "Drill point at the bottom (118°)");
+            }
         }
     });
     group_opt(ui, "Options", |ui| {
@@ -4732,7 +4755,32 @@ pub fn hole_type_ui(ui: &mut egui::Ui, params: &mut HoleParams) {
             }
         }
     });
-    if (params.kind, params.size.clone(), params.fit, params.tapped) != before {
+    group_opt(ui, "3D Printing", |ui| {
+        clearance_field(ui, &mut params.clearance, 0.2, "Holes print smaller than they are drawn: so much is added to the diameter.");
+        let mut on = params.teardrop.is_some();
+        ui.checkbox(&mut on, "Teardrop").on_hover_text("For holes that lie flat as the part is printed: a roof over them needs no support.");
+        if !on {
+            params.teardrop = None;
+            return;
+        }
+        let t = params.teardrop.get_or_insert_with(Default::default);
+        choices(ui, &mut t.flat, &[
+            (false, Pic::DropPointed, "Pointed", "The roof runs to a point"),
+            (true, Pic::DropFlat, "Flat top", "Cut off level with the circle: a short bridge"),
+        ]);
+        num_field(ui, "Roof Angle", &mut t.angle_deg, 1.0, 30.0..=60.0, "°");
+        field_row(ui, |ui| {
+            name_cell(ui, "Up");
+            let names = mendy_document::Teardrop::UPS;
+            combo(ui, "hole_up", names[t.up.min(5) as usize], |ui| {
+                for (i, n) in names.iter().enumerate() {
+                    ui.selectable_value(&mut t.up, i as u8, *n);
+                }
+            });
+        });
+        ui.add(egui::Label::new(egui::RichText::new("Up: away from the bed as the part is printed.").size(11.5).weak()).wrap());
+    });
+    if (params.kind, params.size.clone(), params.fit, params.tapped, params.insert) != before {
         params.apply_size();
     }
 }

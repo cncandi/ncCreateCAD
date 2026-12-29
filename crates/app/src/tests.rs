@@ -4554,3 +4554,54 @@ fn random_colors_in_an_assembly() {
     let now = colors(&mut r);
     assert_eq!(now.iter().zip(&before).filter(|(a, b)| a != b).count(), 1);
 }
+
+/// Random Colors changes the color alone: what the user chose stays.
+#[test]
+fn random_colors_keep_the_appearance() {
+    use mendy_document::looks;
+    let mut r = Rig::new();
+    crate::assembly::new_assembly(r.cad());
+    r.cad().home = false;
+    r.insert_block();
+    let mut oak = looks::find("oak").unwrap();
+    (oak.roughness, oak.metallic, oak.transparency, oak.glow) = (0.83, 0.21, 0.34, 0.12);
+    let t = oak.texture.as_mut().unwrap();
+    (t.size, t.angle) = (33.0, 15.0);
+    let asm = r.cad().asm.as_mut().unwrap();
+    let mut doc = (*asm.a.parts[0].doc).clone();
+    (doc.color, doc.look, doc.material) = (oak.color, Some(oak.clone()), Some("Oak".into()));
+    asm.a.parts[0].doc = std::sync::Arc::new(doc);
+    r.cad().needs_rebuild = true;
+    r.frame();
+    r.frame();
+    for seed in [12.34, 56.78] {
+        crate::assembly::random_colors(r.cad(), seed);
+        r.frame();
+        r.frame();
+        let doc = r.cad().asm.as_ref().unwrap().a.parts[0].doc.clone();
+        assert_ne!(doc.color, oak.color);
+        let want = looks::Appearance { color: doc.color, ..oak.clone() };
+        assert_eq!(doc.look.as_ref(), Some(&want));
+        assert_eq!(doc.material.as_deref(), Some("Oak"));
+        crate::looks::resolve(r.cad());
+        assert_eq!(r.cad().looks.of(0), Some(&want), "and so it is shown");
+    }
+}
+
+/// An appearance begins as shiny as the options say, not at a fixed value.
+#[test]
+fn appearance_begins_with_the_shininess_chosen() {
+    let mut r = Rig::new();
+    crate::prefs::TEST_SHINE.with(|s| s.set(0.1));
+    crate::looks_ui::start_look(r.cad(), crate::looks_ui::Level::Part);
+    crate::looks_ui::apply(r.cad());
+    crate::looks_ui::finish(r.cad());
+    let rough = r.cad().doc.look.as_ref().unwrap().roughness;
+    assert!((rough - 0.9).abs() < 1e-6, "{rough}");
+    // From then on it is the part's own.
+    crate::prefs::TEST_SHINE.with(|s| s.set(0.7));
+    crate::looks_ui::start_look(r.cad(), crate::looks_ui::Level::Part);
+    crate::looks_ui::apply(r.cad());
+    crate::looks_ui::finish(r.cad());
+    assert_eq!(r.cad().doc.look.as_ref().unwrap().roughness, rough);
+}

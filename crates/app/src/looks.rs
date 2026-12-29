@@ -23,7 +23,7 @@ pub struct Looks {
     pub face: Vec<u16>,
     /// Changes whenever they do.
     pub stamp: u64,
-    key: Option<(u64, u64, Option<Appearance>, Vec<Paint>, [f32; 3])>,
+    key: Option<(u64, u64, Option<Appearance>, Vec<Paint>, [f32; 3], f32)>,
 }
 
 impl Looks {
@@ -97,7 +97,7 @@ fn put(doc: &Document, out: &BuildOutput, first: usize, list: &mut Vec<Appearanc
         let main = main_color(doc.color, out);
         for (i, f) in out.faces.iter().enumerate() {
             if let Some(c) = f.color.filter(|c| Some(*c) != main) {
-                face[first + i] = add(&Appearance { name: "imported color".into(), ..Appearance::plain(c) });
+                face[first + i] = add(&Appearance { name: "imported color".into(), ..plain(c) });
             }
         }
     }
@@ -148,7 +148,7 @@ fn made_key(out: &BuildOutput) -> u64 {
 /// Find out again, if something changed.
 pub fn resolve(cad: &mut Cad) {
     let assembly = cad.in_assembly();
-    let now = (cad.shape_version, if assembly { 0 } else { made_key(&cad.out) }, if assembly { None } else { cad.doc.look.clone() }, if assembly { vec![] } else { cad.doc.paints.clone() }, cad.doc.color);
+    let now = (cad.shape_version, if assembly { 0 } else { made_key(&cad.out) }, if assembly { None } else { cad.doc.look.clone() }, if assembly { vec![] } else { cad.doc.paints.clone() }, cad.doc.color, crate::prefs::shine());
     if cad.looks.key.as_ref() == Some(&now) {
         return;
     }
@@ -252,6 +252,12 @@ pub fn image(w: usize, h: usize, data: Vec<u8>, levels: u32, repeat: bool) -> Im
     let mode = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
     i.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: mode, address_mode_v: mode, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: if repeat { 4 } else { 1 }, ..default() });
     i
+}
+
+/// Plain, in a color, as shiny as the options say: what a part is without
+/// an appearance of its own.
+pub fn plain(color: [f32; 3]) -> Appearance {
+    Appearance { roughness: 1.0 - crate::prefs::shine(), ..Appearance::plain(color) }
 }
 
 /// How much what is not metal mirrors: 0.25 is 1 % head on.

@@ -137,7 +137,7 @@ pub fn world(cad: &Cad, vi: &ViewInfo, size: (usize, usize), floor: bool) -> Wor
     let m = &out.mesh;
     let mut mats: Vec<Mat> = cad.looks.list.iter().map(mat_of).collect();
     let mut plain: HashMap<[u32; 3], u32> = HashMap::new();
-    let part = Appearance { color: cad.doc.color, ..cad.doc.look.clone().unwrap_or_else(|| Appearance::plain(cad.doc.color)) };
+    let part = Appearance { color: cad.doc.color, ..cad.doc.look.clone().unwrap_or_else(|| crate::looks::plain(cad.doc.color)) };
     let mut tris = Vec::with_capacity(m.indices.len() / 3);
     for (k, t) in m.indices.chunks_exact(3).enumerate() {
         let f = m.tri_face.get(k).copied().unwrap_or(usize::MAX);
@@ -155,7 +155,7 @@ pub fn world(cad: &Cad, vi: &ViewInfo, size: (usize, usize), floor: bool) -> Wor
                 };
                 let key = [c.x.to_bits(), c.y.to_bits(), c.z.to_bits()];
                 *plain.entry(key).or_insert_with(|| {
-                    let mut x = if cad.in_assembly() { mat_of(&Appearance::plain([0.5; 3])) } else { mat_of(&part) };
+                    let mut x = if cad.in_assembly() { mat_of(&crate::looks::plain([0.5; 3])) } else { mat_of(&part) };
                     x.color = c;
                     mats.push(x);
                     mats.len() as u32 - 1

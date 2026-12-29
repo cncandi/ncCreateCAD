@@ -477,6 +477,14 @@ pub struct ThreadHow {
     /// Extrude thread: put on, rather than cut in.
     #[serde(default)]
     pub extrude: bool,
+    /// 3D printing: a shaft's thread is so much thinner all over, a hole's
+    /// so much wider (on the diameter).
+    #[serde(default, skip_serializing_if = "no_clearance")]
+    pub clearance: f64,
+}
+
+fn no_clearance(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn one_start() -> u32 {
@@ -485,7 +493,7 @@ fn one_start() -> u32 {
 
 impl Default for ThreadHow {
     fn default() -> Self {
-        ThreadHow { offset: 0.0, start_deg: 0.0, revolutions: None, starts: 1, extrude: false }
+        ThreadHow { offset: 0.0, start_deg: 0.0, revolutions: None, starts: 1, extrude: false, clearance: 0.0 }
     }
 }
 
@@ -1833,6 +1841,11 @@ pub const HOLE_FITS: [[f64; 3]; 11] = [
     [17.0, 17.5, 18.5],
     [21.0, 22.0, 24.0],
 ];
+
+/// Holes for brass inserts melted into printed parts: thread, hole diameter,
+/// and the longest common insert. (Makers differ a little: their own chart
+/// goes first.)
+pub const INSERT_SIZES: [(&str, f64, f64); 7] = [("M2", 3.2, 5.0), ("M2.5", 3.7, 6.0), ("M3", 4.0, 6.0), ("M4", 5.3, 8.0), ("M5", 6.4, 10.0), ("M6", 7.6, 12.0), ("M8", 10.2, 16.0)];
 
 /// Metric hole sizes: name, clearance (normal), tap drill, counterbore
 /// diameter and depth (socket head cap screw), countersink diameter.

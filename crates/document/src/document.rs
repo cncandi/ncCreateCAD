@@ -653,6 +653,41 @@ pub struct HoleParams {
     /// Sizes of the ANSI Inch standard ("1/4", "#10") rather than ISO.
     #[serde(default)]
     pub inch: bool,
+    /// 3D printing: so much wider than its size (holes come out small), and
+    /// its counterbore too.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub clearance: f64,
+    /// 3D printing: a roof that prints without support, for a hole that lies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teardrop: Option<Teardrop>,
+    /// A plain hole for a brass insert that is melted in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub insert: bool,
+}
+
+/// The roof of a teardrop hole.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Teardrop {
+    /// Cut off level with the top of the circle, rather than pointed.
+    pub flat: bool,
+    /// How far its sides lean from upright.
+    pub angle_deg: f64,
+    /// Which way is up as it is printed: +X, -X, +Y, -Y, +Z, -Z.
+    pub up: u8,
+}
+
+impl Default for Teardrop {
+    fn default() -> Self {
+        Teardrop { flat: false, angle_deg: 45.0, up: 2 }
+    }
+}
+
+impl Teardrop {
+    pub const UPS: [&'static str; 6] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
+
+    pub fn up_dir(&self) -> DVec3 {
+        [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y, DVec3::Z, -DVec3::Z][self.up.min(5) as usize]
+    }
 }
 
 fn normal_fit() -> u8 {
@@ -661,7 +696,7 @@ fn normal_fit() -> u8 {
 
 impl Default for HoleParams {
     fn default() -> Self {
-        Self { kind: HoleType::Simple, diameter: 6.6, depth: 10.0, through_all: true, cbore_diameter: 11.0, cbore_depth: 6.4, csk_diameter: 13.0, csk_angle_deg: 90.0, drill_tip: false, size: "M6".into(), fit: 1, tapped: false, thread_depth: 0.0, inch: false, up_to_next: false, head_clearance: 0.0, near_csk: None, far_csk: None }
+        Self { kind: HoleType::Simple, diameter: 6.6, depth: 10.0, through_all: true, cbore_diameter: 11.0, cbore_depth: 6.4, csk_diameter: 13.0, csk_angle_deg: 90.0, drill_tip: false, size: "M6".into(), fit: 1, tapped: false, thread_depth: 0.0, inch: false, up_to_next: false, head_clearance: 0.0, near_csk: None, far_csk: None, clearance: 0.0, teardrop: None, insert: false }
     }
 }
 
@@ -669,6 +704,13 @@ impl HoleParams {
     /// Set the sizes from the screw size, fit and type, as the Hole Wizard
     /// does. Nothing changes for a hole sized by hand.
     pub fn apply_size(&mut self) {
+        if self.insert && self.kind == HoleType::Simple {
+            // Other sizes have no insert: the most common one instead.
+            let all = crate::extra::INSERT_SIZES;
+            let r = all.iter().find(|r| r.0 == self.size).unwrap_or(&all[2]);
+            (self.size, self.inch, self.diameter, self.depth) = (r.0.into(), false, r.1, r.2 + 1.0);
+            return;
+        }
         if let Some(r) = crate::extra::HOLE_SIZES_INCH.iter().find(|r| r.0 == self.size.trim()) {
             let mm = |inch: f64| (inch * 25.4 * 1e4).round() / 1e4;
             self.inch = true;
@@ -688,6 +730,11 @@ impl HoleParams {
         self.cbore_depth = cb_depth;
         self.csk_diameter = cs;
         self.csk_angle_deg = 90.0;
+    }
+
+    /// How wide it is made: its size and what is added for printing.
+    pub fn bore(&self) -> f64 {
+        self.diameter + self.clearance
     }
 
     /// The screw's size in mm ("M6" is 6), if it has one.
@@ -710,7 +757,7 @@ impl HoleParams {
     /// how deep it goes (None: right through). None for a hole that is not
     /// tapped.
     pub fn thread(&self) -> Option<(String, Option<f64>)> {
-        if !self.tapped || self.kind != HoleType::Simple {
+        if !self.tapped || self.insert || self.kind != HoleType::Simple {
             return None;
         }
         let d = self.nominal()?;

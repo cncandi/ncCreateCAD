@@ -531,6 +531,9 @@ fn numbers(k: &mut FeatureKind) -> Vec<Number<'_>> {
             real(&mut out, 4, "C'bore depth", true, More, &mut p.cbore_depth);
             real(&mut out, 5, "C'sink diameter", true, More, &mut p.csk_diameter);
             real(&mut out, 6, "C'sink angle", false, More, &mut p.csk_angle_deg);
+            if p.clearance != 0.0 {
+                real(&mut out, 7, "Clearance", true, Any, &mut p.clearance);
+            }
         }
         FeatureKind::LinearPattern { spacing, count, dir2, .. } => {
             real(&mut out, 1, "Spacing", true, More, spacing);

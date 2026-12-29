@@ -13,7 +13,9 @@ A part prints well when it was designed for the layers it is made of. Decide how
 - **Overhangs** up to about 45° from upright print without support. Use a chamfer instead of a fillet on downward edges, and a teardrop or a flat top on horizontal holes.
 - **Walls** at least 0.8 mm (two lines), better 1.2 mm or more. Thin ribs under 0.8 mm may not print.
 - **Fits.** Printed holes come out about 0.1 to 0.2 mm small: model a hole for a 3 mm pin at 3.2 mm, and leave 0.2 to 0.3 mm between parts that slide.
-- **Screws.** Holes for self-tapping screws at the screw's core diameter; heat-set inserts at the insert maker's size; or a hexagonal pocket for a nut.
+- **Holes that lie.** `hole {"teardrop": "pointed", "up": "+Y"}` gives a hole a roof that needs no support (`"flat"` cuts it off level with the circle). `up` points away from the bed. `"clearance": 0.2` makes the hole and its counterbore that much wider.
+- **Printed threads.** `Thread` with `how.clearance` 0.4 (on the diameter), on the bolt or on the nut, not on both. Pitch 1.5 mm or more prints well; stand the thread up.
+- **Screws.** Holes for self-tapping screws at the screw's core diameter; `hole {"size": "M3", "insert": true}` for a brass heat-set insert (M2 to M8; the maker's own chart goes first); or a hexagonal pocket for a nut.
 - **Bridges** up to about 20 mm span print without support.
 - **Text** at least 0.6 mm deep or raised, and letters at least 5 mm tall.
 - **Strength** is lowest across the layers: lay a part that is pulled along one direction so the layers run along it.

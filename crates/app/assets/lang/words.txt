@@ -895,3 +895,9 @@ Rectangle Type|Tipo de retângulo|Tipo de rectángulo|Rechtecktyp|Type de rectan
 Add construction lines|Adicionar linhas de construção|Agregar líneas constructivas|Konstruktionslinien hinzufügen|Ajouter des lignes de construction|添加构造性直线|作図線の追加|Добавить вспомогательные линии|Aggiungi linee di costruzione|보조선 추가
 From Corners|Dos cantos|Desde las esquinas|Von Ecken|Depuis les coins|从边角|コーナーから|Из углов|Dagli angoli|코너에서
 From Midpoints|Dos pontos médios|Desde los puntos medios|Von Mittelpunkten|Depuis les milieux|从中点|中点から|Из средних точек|Dai punti medi|중간점에서
+Heat-Set Inserts|Insertos a quente|Insertos térmicos|Einschmelzgewinde|Inserts à chaud|热熔嵌件|ヒートセットインサート|Термовставки|Inserti a caldo|열 인서트
+Teardrop|Gota|Gota|Tropfenform|Goutte|泪滴形|ティアドロップ|Каплевидное|Goccia|눈물방울형
+Pointed|Pontiagudo|En punta|Spitz|Pointu|尖顶|先端あり|Заострённый|A punta|뾰족한 형태
+Flat top|Topo plano|Parte superior plana|Oben flach|Dessus plat|平顶|上面平ら|Плоский верх|Sommità piatta|평평한 상단
+Roof Angle|Ângulo do teto|Ángulo del techo|Dachwinkel|Angle du toit|顶角|屋根角度|Угол свода|Angolo del tetto|지붕 각도
+Clearance (diameter)|Folga (diâmetro)|Holgura (diámetro)|Freiraum (Durchmesser)|Jeu (diamètre)|间隙（直径）|クリアランス (直径)|Зазор (диаметр)|Gioco (diametro)|틈새 (지름)

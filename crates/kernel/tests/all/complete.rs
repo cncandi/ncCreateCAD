@@ -682,3 +682,82 @@ fn options_of_many_features() {
     // (Whichever comes first.)
     assert!(ends.iter().filter(|f| f.id != disc.id).all(|f| face_gap(f, &disc.face_ref()) > 3.9));
 }
+
+/// Holes for 3D printing: a roof over a hole that lies, wider by a clearance,
+/// and a hole that stands is refused a roof.
+#[test] fn teardrop_holes_and_clearance() {
+    let holed = |params: HoleParams| {
+        let mut d = Document::new("t");
+        boss(&mut d, rect(0., 0., 40., 20.), 10., true);
+        let mut s = Sketch::new();
+        let c = s.add_point(v(20., 10.));
+        s.add_entity(EntityKind::Point { p: c }, false);
+        let sketch = d.add_feature(FeatureKind::Sketch { plane: PlaneRef::Face(FaceRef { point: DVec3::new(20., 10., 10.), normal: DVec3::Z, radius: 0. }), sketch: s });
+        d.add_feature(FeatureKind::Hole { sketch, params });
+        d
+    };
+    let near = |what: &str, d: &Document, want: f64| { let got = 8000. - mass(d); assert!((got - want).abs() < want * 1e-6, "{what}: {got} for {want}") };
+    let hole = HoleParams { kind: HoleType::Simple, diameter: 6., through_all: true, size: String::new(), ..Default::default() };
+    // Three quarters of the circle, and the two tangents to the top.
+    let pointed = |r: f64| 0.75 * PI * r * r + r * r;
+    let flat = |r: f64| pointed(r) - r * r * (2f64.sqrt() - 1.).powi(2);
+    near("clearance", &holed(HoleParams { clearance: 0.4, ..hole.clone() }), PI * 3.2 * 3.2 * 10.);
+    let t = Teardrop::default();
+    let d = holed(HoleParams { teardrop: Some(t), ..hole.clone() });
+    near("pointed", &d, pointed(3.) * 10.);
+    // The roof points up (+Y) and not down.
+    let o = out(&d);
+    let has = |y: f64| o.edges.iter().any(|e| (e.edge_ref().a.y - y).abs() < 1e-6 && (e.edge_ref().b.y - y).abs() < 1e-6);
+    assert!(has(10. + 3. * 2f64.sqrt()) && !has(10. - 3. * 2f64.sqrt()));
+    for up in 0..4 {
+        near("flat", &holed(HoleParams { teardrop: Some(Teardrop { flat: true, up, ..t }), ..hole.clone() }), flat(3.) * 10.);
+    }
+    let bore = HoleParams { kind: HoleType::Counterbore, cbore_diameter: 12., cbore_depth: 4., teardrop: Some(t), clearance: 0.2, ..hole.clone() };
+    near("counterbore", &holed(bore), pointed(3.1) * 6. + pointed(6.1) * 4.);
+    // It lies along the way that is up: no roof.
+    for up in [4, 5] {
+        let o = Kernel::new().rebuild(&holed(HoleParams { teardrop: Some(Teardrop { up, ..t }), ..hole.clone() }), None);
+        assert!(o.errors.values().any(|e| e.contains("upright")), "{:?}", o.errors);
+    }
+    // For a brass insert.
+    let mut p = HoleParams { insert: true, through_all: false, size: "M3".into(), ..hole.clone() };
+    p.apply_size();
+    assert_eq!((p.diameter, p.depth), (4.0, 7.0));
+    near("insert", &holed(HoleParams { drill_tip: false, ..p }), PI * 4. * 7.);
+}
+
+/// A printed bolt turns in its printed nut: their threads are cut from the
+/// same size, one with a clearance.
+#[test] fn thread_with_clearance() {
+    // A rod of 10 mm, 20 long.
+    let bolt = |clearance: f64, extrude: bool| {
+        let mut d = Document::new("t");
+        boss(&mut d, circle(0., 0., 5.), 20., true);
+        let how = ThreadHow { clearance, extrude, offset: if extrude { 2. } else { 0. }, ..Default::default() };
+        d.add_feature(FeatureKind::Extra(Extra::Thread { edge: Some(EdgeRef { mid: DVec3::new(-5., 0., 20.), a: DVec3::new(5., 0., 20.), b: DVec3::new(5., 0., 20.) }), pitch: 1.5, length: 12., reverse: false, left_hand: false, how }));
+        mass(&d)
+    };
+    let (plain, loose) = (bolt(0., false), bolt(0.4, false));
+    // Thinner by 0.2 all round, along 12.7 mm of a part that is about 4.7 thick.
+    let want = 2. * PI * 4.65 * 0.2 * 12.7;
+    assert!(((plain - loose) / want - 1.).abs() < 0.2, "{plain} {loose}: {} for {want}", plain - loose);
+    assert!(bolt(0.4, true) < bolt(0., true) - 5.);
+    // The hole of a nut, wider.
+    let nut = |clearance: f64| {
+        let mut d = Document::new("t");
+        boss(&mut d, rect(-10., -10., 10., 10.), 10., true);
+        let s = sk(&mut d, circle(0., 0., 4.));
+        d.add_feature(FeatureKind::Extrude { sketch: s, cut: true, params: ExtrudeParams { end: EndCondition::ThroughAll, reverse: true, ..Default::default() } });
+        let how = ThreadHow { clearance, ..Default::default() };
+        d.add_feature(FeatureKind::Extra(Extra::Thread { edge: Some(EdgeRef { mid: DVec3::new(-4., 0., 10.), a: DVec3::new(4., 0., 10.), b: DVec3::new(4., 0., 10.) }), pitch: 1.5, length: 11., reverse: false, left_hand: false, how }));
+        mass(&d)
+    };
+    let (plain, loose) = (nut(0.), nut(0.4));
+    let want = 2. * PI * 4.35 * 0.2 * 10.;
+    assert!(((plain - loose) / want - 1.).abs() < 0.2, "{plain} {loose}: {} for {want}", plain - loose);
+    // More than the thread is deep.
+    let mut d = Document::new("t");
+    boss(&mut d, circle(0., 0., 5.), 20., true);
+    d.add_feature(FeatureKind::Extra(Extra::Thread { edge: Some(EdgeRef { mid: DVec3::new(-5., 0., 20.), a: DVec3::new(5., 0., 20.), b: DVec3::new(5., 0., 20.) }), pitch: 1.5, length: 12., reverse: false, left_hand: false, how: ThreadHow { clearance: 3., ..Default::default() } }));
+    assert!(!Kernel::new().rebuild(&d, None).errors.is_empty());
+}

@@ -1408,6 +1408,21 @@ fn thread(f: &Feature, state: &mut State, edge: &EdgeRef, pitch: f64, length: f6
     if depth >= r * 0.9 || pitch <= 1e-3 || length <= 1e-3 {
         return Err("The pitch does not suit this diameter.".into());
     }
+    // Loose, for printing: the whole thread lies so much deeper, crests and
+    // all. The shaft is turned down first, or the hole widened.
+    let loose = how.clearance / 2.0;
+    if loose < 0.0 || loose >= depth.min(r - depth) {
+        return Err("The clearance is too large for this thread.".into());
+    }
+    let mut first = vec![];
+    if loose > 0.0 && !how.extrude {
+        let (inner, outer) = if shaft { (r - loose, r + 0.01) } else { (r - 0.01, r + loose) };
+        let from = if how.offset > 1e-9 { how.offset } else { -0.01 };
+        let by = k(axis * (how.offset + length + pitch * 0.46 - from));
+        let ring = (b(&Solid::cylinder(outer, by)) - b(&Solid::cylinder(inner, by))).build_vec().map_err(|e| format!("{e:?}"))?;
+        first.extend(ring.into_iter().map(|s| s.translate(k(o + axis * from))));
+        apply_to(state, &first, Op::Cut)?;
+    }
     // Cut in, it begins a turn before, to run in from outside; put on, right
     // where it should.
     let x = glam::DQuat::from_axis_angle(axis, how.start_deg.to_radians()) * x;
@@ -1418,8 +1433,15 @@ fn thread(f: &Feature, state: &mut State, edge: &EdgeRef, pitch: f64, length: f6
         spine = spine.into_iter().map(|e| e.mirror(k(start), k(axis.cross(x)))).collect();
     }
     let s = if shaft { 1.0 } else { -1.0 };
-    let c = start + x * r;
-    let (open, w) = (pitch * 0.1, pitch * 0.46);
+    let (open, mut w) = (pitch * 0.1, pitch * 0.46);
+    // (Put on, it is so much lower instead, its sides as steep.)
+    let depth = if how.extrude {
+        w *= (depth + open - loose) / (depth + open);
+        depth - loose
+    } else {
+        depth
+    };
+    let c = start + x * if how.extrude { r } else { r - s * loose };
     // (A thread put on stands out from the shaft, or into the hole.)
     let corner = if how.extrude {
         [c - x * (s * open) + axis * w, c + x * (s * depth), c - x * (s * open) - axis * w]
@@ -1431,7 +1453,8 @@ fn thread(f: &Feature, state: &mut State, edge: &EdgeRef, pitch: f64, length: f6
     let tool: Vec<Solid> = (0..starts).map(|i| if i == 0 { cut.clone() } else { cut.clone().rotate(k(o), k(axis), std::f64::consts::TAU * i as f64 / starts as f64) }).collect();
     let op = if how.extrude { Op::Add } else { Op::Cut };
     apply_to(state, &tool, op)?;
-    state.tools.insert(f.id, Rc::new(Tool { solids: tool, op }));
+    first.extend(tool);
+    state.tools.insert(f.id, Rc::new(Tool { solids: first, op }));
     Ok(())
 }
 

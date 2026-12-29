@@ -1836,7 +1836,7 @@ fn wizard_text(s: &Source, a: &At, center: DVec2, r: f64) -> Option<String> {
     for f in s.doc.features.iter().take(s.doc.active_len()).filter(|f| !f.suppressed) {
         let FeatureKind::Hole { sketch, params } = &f.kind else { continue };
         let Some(fr) = s.out.frames.get(sketch).filter(|fr| fr.normal().dot(n).abs() > 0.999) else { continue };
-        if (params.diameter / 2.0 - r).abs() > 1e-3 {
+        if (params.bore() / 2.0 - r).abs() > 1e-3 {
             continue;
         }
         let Some(sk) = s.doc.sketch(*sketch) else { continue };
@@ -1845,7 +1845,7 @@ fn wizard_text(s: &Source, a: &At, center: DVec2, r: f64) -> Option<String> {
             continue;
         }
         let mut t = if at.len() > 1 { format!("{}X ", at.len()) } else { String::new() };
-        t += &format!("Ø{}", fmt_len(params.diameter, dec));
+        t += &format!("Ø{}", fmt_len(params.bore(), dec));
         t += &if params.through_all { " THRU".to_string() } else { format!(" DEPTH {}", fmt_len(params.depth, dec)) };
         if let Some((size, deep)) = params.thread() {
             t += &match deep {
@@ -1854,7 +1854,7 @@ fn wizard_text(s: &Source, a: &At, center: DVec2, r: f64) -> Option<String> {
             };
         }
         match params.kind {
-            HoleType::Counterbore => t += &format!("\nC'BORE Ø{} DEPTH {}", fmt_len(params.cbore_diameter, dec), fmt_len(params.cbore_depth, dec)),
+            HoleType::Counterbore => t += &format!("\nC'BORE Ø{} DEPTH {}", fmt_len(params.cbore_diameter + params.clearance, dec), fmt_len(params.cbore_depth, dec)),
             HoleType::Countersink => t += &format!("\nCSK Ø{} X {}°", fmt_len(params.csk_diameter, dec), fmt(params.csk_angle_deg, dec)),
             HoleType::Simple => {}
         }
@@ -1873,7 +1873,7 @@ fn tapped_at(s: &Source, a: &At, center: DVec2, r: f64) -> Option<(String, Optio
         let FeatureKind::Hole { sketch, params } = &f.kind else { continue };
         let Some(thread) = params.thread() else { continue };
         let Some(fr) = s.out.frames.get(sketch).filter(|fr| fr.normal().dot(n).abs() > 0.999) else { continue };
-        if (params.diameter / 2.0 - r).abs() > 1e-3 {
+        if (params.bore() / 2.0 - r).abs() > 1e-3 {
             continue;
         }
         let Some(sk) = s.doc.sketch(*sketch) else { continue };

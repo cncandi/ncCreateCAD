@@ -1728,6 +1728,32 @@ pub(crate) fn helix_edges(radius: f64, pitch: f64, revolutions: f64, axis: DVec3
     Ok(v)
 }
 
+/// A bar along `dir` from `at`, `by` long: a circle of radius `r` whose top is
+/// a roof, the sides of it tangent to the circle.
+fn teardrop(r: f64, t: &mendy_document::Teardrop, at: DVec3, dir: DVec3, by: f64) -> Result<Solid, String> {
+    let up = t.up_dir();
+    let up = up - dir * up.dot(dir);
+    if up.length() < 0.02 {
+        return Err("These holes stand upright as it is printed, so they need no teardrop. Choose another Up direction, or switch it off.".into());
+    }
+    let y = up.normalize();
+    let f = Frame { origin: at, x: y.cross(dir), y };
+    let a = t.angle_deg.clamp(20.0, 70.0).to_radians();
+    let (sn, cs) = a.sin_cos();
+    let (left, right, apex) = (DVec2::new(-cs, sn) * r, DVec2::new(cs, sn) * r, r / sn);
+    let mut outer = vec![Seg::Arc { start: left, mid: DVec2::new(0.0, -r), end: right, center: DVec2::ZERO }];
+    if t.flat {
+        let w = (apex - r) * a.tan();
+        let (p, q) = (DVec2::new(w, r), DVec2::new(-w, r));
+        outer.extend([Seg::Line(right, p), Seg::Line(p, q), Seg::Line(q, left)]);
+    } else {
+        let p = DVec2::new(0.0, apex);
+        outer.extend([Seg::Line(right, p), Seg::Line(p, left)]);
+    }
+    let edges = region_edges(&Region { outer, holes: vec![] }, &f, DVec3::ZERO)?;
+    Solid::extrude(&edges, k(dir * by)).map_err(|e| format!("{e:?}"))
+}
+
 fn union_all(solids: Vec<Solid>) -> Result<Vec<Solid>, String> {
     if solids.len() <= 1 {
         return Ok(solids);
@@ -2646,14 +2672,25 @@ fn apply_feature(doc: &Document, f: &Feature, state: &mut State) -> Result<(), S
                 return Err("Place at least one hole position (sketch point)".into());
             }
             let depth = if params.through_all || params.up_to_next { through_len(state, sketch_extent(s, &frame)) } else { params.depth };
-            let r = params.diameter / 2.0;
+            let r = params.bore() / 2.0;
+            let head = (params.cbore_diameter + params.clearance) / 2.0;
+            if !(r > 1e-4 && head > 1e-4) {
+                return Err("The clearance leaves nothing of the hole.".into());
+            }
             let eps = 0.01;
+            // Round, or round with a roof that prints without support.
+            let bar = |r: f64, top: DVec3, by: f64| -> Result<Solid, String> {
+                match &params.teardrop {
+                    Some(t) => teardrop(r, t, top, -n, by),
+                    None => Ok(Solid::cylinder(r, k(-n * by)).translate(k(top))),
+                }
+            };
             let make = |depth: f64| -> Result<Vec<Solid>, String> {
                 let mut tool = vec![];
                 for &p in &pts {
                     let top = p + n * eps;
-                    let mut parts = vec![Solid::cylinder(r, k(-n * (depth + eps))).translate(k(top))];
-                    if params.drill_tip && !params.through_all && !params.up_to_next {
+                    let mut parts = vec![bar(r, top, depth + eps)?];
+                    if params.drill_tip && params.teardrop.is_none() && !params.through_all && !params.up_to_next {
                         // 118 degree point
                         let h = r / 59f64.to_radians().tan();
                         parts.push(Solid::cone(r, 0.0, k(-n * h)).translate(k(p - n * depth)));
@@ -2661,7 +2698,7 @@ fn apply_feature(doc: &Document, f: &Feature, state: &mut State) -> Result<(), S
                     match params.kind {
                         HoleType::Simple => {}
                         HoleType::Counterbore => {
-                            parts.push(Solid::cylinder(params.cbore_diameter / 2.0, k(-n * (params.cbore_depth + params.head_clearance + eps))).translate(k(top)));
+                            parts.push(bar(head, top, params.cbore_depth + params.head_clearance + eps)?);
                         }
                         HoleType::Countersink => {
                             let rc = params.csk_diameter / 2.0;
@@ -2687,7 +2724,7 @@ fn apply_feature(doc: &Document, f: &Feature, state: &mut State) -> Result<(), S
                     for (csk, at, way) in [(params.near_csk, Some(0.0), -n), (params.far_csk, end, n)] {
                         let (Some([dia, angle]), Some(at)) = (csk, at) else { continue };
                         // On a counterbore, where the head goes in.
-                        let r = if way == -n && params.kind == HoleType::Counterbore { params.cbore_diameter / 2.0 } else { r };
+                        let r = if way == -n && params.kind == HoleType::Counterbore { head } else { r };
                         let rc = dia / 2.0;
                         if rc > r {
                             let h = (rc - r) / (angle.to_radians() / 2.0).tan();

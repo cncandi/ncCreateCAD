@@ -32,7 +32,7 @@ pub enum Pic {
     Louver, DomedLouver, Bead, Dimple, OwnForm,
     FillPerforation, FillCircles, FillSquares, FillPolygons, SeedCircle, SeedSquare, SeedDiamond, SeedPolygon, SeedFeature, SeedCut,
     ProfileSketch, ProfileCircle, PathFollow, PathConstant, OnFaces, OnSketch,
-    Bore, Sink, Plain,
+    Bore, Sink, Plain, DropPointed, DropFlat,
     CapArcs, CapLines, Inscribed, Circumscribed, BySpacing, ByReference, CurveStart, CurveEnd,
     Lip, Groove, Explicit, Parametric,
     ReachLength, ReachPoint, ReachSurface, TrimOne, TrimMutual, KeepOne, KeepOther, KeepAll,
@@ -831,6 +831,13 @@ pub fn paint(painter: &Painter, rect: Rect, pic: Pic) {
                 g.path(&[l[n - 3], m[n - 3]], 1.0, INK);
             }
             g.dash(&[(0.5, 0.0), (0.5, 1.0)], RED);
+        }
+        Pic::DropPointed | Pic::DropFlat => {
+            g.area(&[(0.04, 0.04), (0.96, 0.04), (0.96, 0.96), (0.04, 0.96)], GOLD);
+            let mut v = arc((0.5, 0.6), 0.27, 0.27, -45.0, 225.0);
+            v.extend(if pic == Pic::DropFlat { vec![(0.39, 0.33), (0.61, 0.33)] } else { vec![(0.5, 0.218)] });
+            g.fill(&v, Color32::WHITE);
+            g.ring(&v, 2.0, BLUE);
         }
         Pic::CapArcs | Pic::CapLines => {
             g.path(&[(0.28, 0.5), (0.72, 0.5)], 2.0, STEEL_DARK);

@@ -23,7 +23,7 @@ const REFS: &[&str] = &[
     // Seldom meant again.
     "twist_deg", "vertex", "near_csk", "far_csk",
     // A plain extrusion has straight sides, whatever the last one had.
-    "draft_deg", "draft_outward",
+    "draft_deg", "draft_outward", "clearance",
     // Off for one body, it would leave every later one apart, unseen: a
     // fillet at its foot then cuts into it instead of filling the corner.
     "merge",

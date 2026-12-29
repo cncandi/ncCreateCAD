@@ -215,6 +215,15 @@ pub fn get() -> Prefs {
     *NOW.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(load)
 }
 
+/// How shiny a part without an appearance of its own is.
+pub fn shine() -> f32 {
+    #[cfg(test)]
+    let s = TEST_SHINE.with(|s| s.get());
+    #[cfg(not(test))]
+    let s = get().shine;
+    s.min(0.95)
+}
+
 pub fn center_lines() -> CenterLines {
     #[cfg(test)]
     let k = TEST_LINES.with(|l| l.get());
@@ -238,6 +247,7 @@ pub fn set_center_lines(l: CenterLines) {
 #[cfg(test)]
 thread_local! {
     static TEST_LINES: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    pub static TEST_SHINE: std::cell::Cell<f32> = const { std::cell::Cell::new(DEFAULT.shine) };
 }
 
 fn path() -> Option<std::path::PathBuf> {
