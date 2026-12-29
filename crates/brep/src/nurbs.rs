@@ -510,6 +510,8 @@ pub struct Sheet {
     extent: std::sync::OnceLock<f64>,
     /// See `drawn`.
     drawn: std::sync::OnceLock<Option<(Spline, DVec3)>>,
+    /// Which surface it is, among all there were (see `nearest`).
+    id: std::sync::OnceLock<u64>,
 }
 
 /// Nodes `i.0..i.1` by `j.0..j.1` of the grid, the box they are in, and how
@@ -531,7 +533,15 @@ impl PartialEq for Sheet {
 thread_local! {
     /// How often a nearest place on a spline surface was asked for.
     static ASKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The last few of them: how far off a point is, where its foot is and
+    /// which way the surface looks there are asked for one after the other.
+    /// Of which surface, for which point, where, and what it counted.
+    static LAST: std::cell::Cell<([Found; 8], usize)> = const { std::cell::Cell::new(([(0, [0; 3], (0.0, 0.0), 0); 8], 0)) };
 }
+type Found = (u64, [u64; 3], (f64, f64), u64);
+/// Numbers for surfaces, from 1.
+static SHEETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// What something gives, and how often it asked for a nearest place on a
 /// spline surface: that is what takes long, and is the same on every computer.
 pub fn asked<T>(f: impl FnOnce() -> T) -> (T, u64) {
@@ -544,7 +554,7 @@ impl Sheet {
     pub fn new(du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, cps: Vec<DVec3>, w: Vec<f64>) -> Sheet {
         let (nu, nv) = (ku.len() - du - 1, kv.len() - dv - 1);
         debug_assert_eq!(nu * nv, cps.len());
-        let mut s = Sheet { du, dv, ku, kv, nu, nv, cps, w, closed_u: false, closed_v: false, grid: Default::default(), patches: Default::default(), extent: Default::default(), drawn: Default::default() };
+        let mut s = Sheet { du, dv, ku, kv, nu, nv, cps, w, closed_u: false, closed_v: false, grid: Default::default(), patches: Default::default(), extent: Default::default(), drawn: Default::default(), id: Default::default() };
         let far = Bbox::of(s.cps.iter().copied()).size().max(1e-9) * 1e-7;
         s.closed_u = (0..nv).all(|j| s.cps[j].distance(s.cps[(nu - 1) * nv + j]) < far);
         s.closed_v = (0..nu).all(|i| s.cps[i * nv].distance(s.cps[i * nv + nv - 1]) < far);
@@ -661,7 +671,7 @@ impl Sheet {
         [s, su, sv, (p[3] - su * (2.0 * w[1]) - s * w[3]) / w[0], (p[4] - sv * w[1] - su * w[2] - s * w[4]) / w[0], (p[5] - sv * (2.0 * w[2]) - s * w[5]) / w[0]]
     }
     pub fn map(&self, f: impl Fn(DVec3) -> DVec3) -> Sheet {
-        Sheet { cps: self.cps.iter().map(|p| f(*p)).collect(), grid: Default::default(), patches: Default::default(), extent: Default::default(), drawn: Default::default(), ..self.clone() }
+        Sheet { cps: self.cps.iter().map(|p| f(*p)).collect(), grid: Default::default(), patches: Default::default(), extent: Default::default(), drawn: Default::default(), id: Default::default(), ..self.clone() }
     }
     /// Parameters to look at: some in every span.
     pub fn steps(deg: usize, knots: &[f64]) -> Vec<f64> {
@@ -870,6 +880,21 @@ impl Sheet {
     }
     /// The parameters of the nearest point, beginning anywhere.
     pub fn nearest(&self, p: DVec3) -> (f64, f64) {
+        let id = *self.id.get_or_init(|| SHEETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) << 2 | (self.closed_u as u64) << 1 | self.closed_v as u64;
+        let key = p.to_array().map(f64::to_bits);
+        let (mut last, n) = LAST.with(|l| l.get());
+        if let Some(x) = last.iter().find(|x| x.1 == key && x.0 == id) {
+            // (It counts as often as it would have: what is too much must not
+            // hang on which thread did what.)
+            ASKED.with(|a| a.set(a.get() + x.3));
+            return x.2;
+        }
+        let (q, asked) = asked(|| self.nearest_new(p));
+        last[n] = (id, key, q, asked);
+        LAST.with(|l| l.set((last, (n + 1) % 8)));
+        q
+    }
+    fn nearest_new(&self, p: DVec3) -> (f64, f64) {
         ASKED.with(|a| a.set(a.get() + 1));
         let (us, vs, pts) = self.grid();
         let m = vs.len();

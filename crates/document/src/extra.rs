@@ -37,6 +37,8 @@ pub enum FormShape {
     Louver,
     /// The body of another part.
     Own,
+    /// Part of a ball, cut open in front.
+    DomedLouver,
 }
 
 /// Where a flange stands at its edge.
@@ -1314,6 +1316,7 @@ impl Extra {
             Extra::Form { shape: FormShape::Dimple, .. } => "Dimple",
             Extra::Form { shape: FormShape::Bead, .. } => "Bead",
             Extra::Form { shape: FormShape::Own, .. } => "Form",
+            Extra::Form { shape: FormShape::DomedLouver, .. } => "Domed Louver",
             Extra::Form { .. } => "Louver",
             Extra::CurvePattern { .. } => "CrvPattern",
             Extra::PlaneAngle { .. } | Extra::PlaneMid { .. } | Extra::PlaneNormal { .. } | Extra::PlaneThrough { .. } => "Plane",

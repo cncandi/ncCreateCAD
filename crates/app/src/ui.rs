@@ -964,7 +964,7 @@ fn ribbon_tab_own(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
             flyout(ui, cad, "closedcorner", on, big, &[(Icon::ClosedCorner, "Closed\nCorner", Act::Cmd(CadCmd::Extra(X::ClosedCorner)), "Runs flanges that meet at a corner on to each other, a gap apart.")]);
             flyout(ui, cad, "unfold", on, big, &[(Icon::Unfold, "Unfold", Act::Cmd(CadCmd::Extra(X::Unfold)), "Lays bends flat, so that a cut can be made across them."), (Icon::Fold, "Fold", Act::Cmd(CadCmd::Extra(X::Fold)), "Bends back what Unfold laid flat, with the cuts made since.")]);
             flyout(ui, cad, "tabslot", on, big, &[(Icon::TabSlot, "Tab and\nSlot", Act::Cmd(CadCmd::Extra(X::TabSlot)), "Tabs on the edge of one body where it stands on another, and slots for them.")]);
-            flyout(ui, cad, "form", on, big, &[(Icon::Form, "Forming\nTool", Act::Cmd(CadCmd::Extra(X::Form)), "Presses louvers, beads or dimples into the sheet.")]);
+            flyout(ui, cad, "form", on, big, &[(Icon::Form, "Forming\nTool", Act::Cmd(CadCmd::Extra(X::Form)), "Presses louvers, domed louvers, beads or dimples into the sheet.")]);
             ui.separator();
             let flat = commands::flat_pattern(cad);
             if icon_button(ui, Icon::Flatten, big, Some("Flatten"), flat.is_some_and(|f| f.1), on && cad.sketch.is_none(), "Shows the sheet unbent, or bent again.").clicked() {

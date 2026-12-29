@@ -153,6 +153,10 @@ pub struct Walls<'a> {
     agreed: std::sync::atomic::AtomicBool,
     /// Where two patches (by their ids) go through each other.
     known: Mutex<HashMap<[u64; 2], Vec<E>>>,
+    /// Points that were asked for already, by their bits, in several parts for
+    /// the sake of many threads: the same walls are cut again with some more,
+    /// and most of the pieces are the same then.
+    told: [Mutex<HashMap<[u64; 3], bool>>; 32],
 }
 
 impl<'a> Walls<'a> {
@@ -191,7 +195,7 @@ impl<'a> Walls<'a> {
             };
             Some((e, s, [x.0, y.0]))
         }).collect();
-        Walls { folds, slight, cells: Cells::new(&boxes), b, t, open: b.faces.iter().map(open).collect(), to: None, uses: b.uses().into_iter().map(|(e, u)| (e as usize, u)).collect(), boxes, walls: false, soon: false, short: OnceLock::new(), spent: Default::default(), shared: None, most: ENOUGH.to_bits().into(), cap: ENOUGH, last: Default::default(), agreed: Default::default(), known: Default::default() }
+        Walls { folds, slight, cells: Cells::new(&boxes), b, t, open: b.faces.iter().map(open).collect(), to: None, uses: b.uses().into_iter().map(|(e, u)| (e as usize, u)).collect(), boxes, walls: false, soon: false, short: OnceLock::new(), spent: Default::default(), shared: None, most: ENOUGH.to_bits().into(), cap: ENOUGH, last: Default::default(), agreed: Default::default(), known: Default::default(), told: Default::default() }
     }
     /// Walls between the faces and the surfaces they are to have; those that
     /// keep theirs are open. `t`: how far apart they come at the most.
@@ -522,11 +526,19 @@ impl<'a> Walls<'a> {
     /// them; else the clearest of all is looked for, which takes longer.
     pub fn taken(&mut self, soon: bool) -> Res<Made> {
         (self.walls, self.soon) = (true, soon);
+        self.told = Default::default();
         self.cut()
     }
     /// Is a point in what is asked for?
     fn sought(&self, p: DVec3) -> bool {
-        if self.walls { !self.free(p) && self.b.at(p) == Side::In } else { self.hollow(p) }
+        let key = [p.x, p.y, p.z].map(f64::to_bits);
+        let part = &self.told[(key.iter().fold(0u64, |a, b| (a ^ b).wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 59) as usize];
+        if let Some(yes) = part.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return *yes;
+        }
+        let yes = if self.walls { !self.free(p) && self.b.at(p) == Side::In } else { self.hollow(p) };
+        part.lock().unwrap_or_else(|e| e.into_inner()).insert(key, yes);
+        yes
     }
     /// Is any point a little deeper than a wall under some face hollow?
     fn some_hollow(&self) -> bool {
@@ -1400,7 +1412,9 @@ fn rooms(faces: &[&F], of: &[u64], step: f64, beside: f64) -> Vec<usize> {
     }
     let boxes: Vec<Bbox> = faces.iter().map(|f| f.bbox().grow(1e-4)).collect();
     let cells = Cells::new(&boxes);
-    for uses in at.values() {
+    // (What comes round each edge, on all cores; which rooms are one, in order.)
+    let all: Vec<&Vec<(usize, &Co)>> = at.values().collect();
+    let around = |uses: &&Vec<(usize, &Co)>| -> Vec<(f64, usize, usize)> {
         let e = &uses[0].1.e;
         let t = (e.a + e.b) / 2.0;
         let p = e.c.p(t);
@@ -1449,6 +1463,9 @@ fn rooms(faces: &[&F], of: &[u64], step: f64, beside: f64) -> Vec<usize> {
             }
         }
         round.sort_by(|a, b| a.0.total_cmp(&b.0));
+        round
+    };
+    for round in if all.len() > 500 { crate::many::spread(&all, around) } else { all.iter().map(around).collect() } {
         for k in 0..round.len() {
             let (a, b) = (root(&mut to, round[k].2), root(&mut to, round[(k + 1) % round.len()].1));
             to[a] = b;

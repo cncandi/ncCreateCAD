@@ -1587,6 +1587,36 @@ fn form(doc: &Document, f: &Feature, state: &mut State, sketch: FeatureId, shape
             let y0 = -c + (drop - t - eps) / slope;
             let hollow = roof(-a + t, a - t, [DVec2::new(y0, -eps), DVec2::new(c, -eps), DVec2::new(c, z(c))])?;
             (out, hollow, vec![DVec2::new(-a, -c), DVec2::new(a, -c), DVec2::new(a, c), DVec2::new(-a, c)])
+        } else if shape == FormShape::DomedLouver {
+            // Part of a ball: it stands on the sheet in an arc from one end
+            // over the back to the other, and is cut off flat in front, where
+            // it is as high as asked. Everywhere as thick as the sheet.
+            if width > a + 1e-9 || height > a + 1e-9 {
+                return Err("The width and the height of a domed louver can be half its length at most.".into());
+            }
+            // The arc on the sheet: its radius, and how far before the front
+            // its middle lies; then how deep under the sheet the ball's is.
+            let foot_r = (a * a + width * width) / (2.0 * width);
+            let before = foot_r - width;
+            let deep = (a * a - height * height) / (2.0 * height);
+            let ball = foot_r.hypot(deep);
+            // (The sheet must be cut through below, and open in front.)
+            let within = |z: f64| (ball - t).powi(2) - z * z;
+            if within(deep).max(0.0).sqrt() < before + 0.1 * t || within(before).max(0.0).sqrt() - deep < 0.05 * t {
+                return Err("The shape is too small for this thickness.".into());
+            }
+            let middle = o + y * (c + before) + n * (t - deep);
+            let big = 2.0 * ball + length;
+            let part = |r: f64, z: f64| -> Result<Solid, String> {
+                let room = [DVec2::new(-big, -c - t), DVec2::new(big, -c - t), DVec2::new(big, c), DVec2::new(-big, c)];
+                let room = prism((0..4).map(|i| Seg::Line(room[i], room[(i + 1) % 4])).collect(), z, big)?;
+                let v = bodies_of(b(&Solid::sphere(r).translate(k(middle))) * b(&room))?;
+                let [one] = &v[..] else { return Err("The shape does not fit there.".into()) };
+                Ok(one.clone())
+            };
+            let turn = (a / foot_r).asin();
+            let foot = (0..=32).map(|i| { let q = turn * (i as f64 / 16.0 - 1.0); DVec2::new(foot_r * q.sin(), c + before - foot_r * q.cos()) }).collect();
+            (part(ball, t - 1e-3)?, part(ball - t, -t * 0.2 - 0.01)?, foot)
         } else {
             let foot = profile::loop_polygon(&pill(0.0));
             (prism(pill(0.0), t - 1e-3, t + height)?, prism(pill(t), -t * 0.2 - 0.01, height)?, foot)

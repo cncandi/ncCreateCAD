@@ -257,7 +257,7 @@ fn flat(d: &Document) -> BuildOutput { let mut d = d.clone(); x(&mut d, Extra::F
 }
 
 #[test] fn forms() {
-    for (shape, reverse) in [(FormShape::Dimple, false), (FormShape::Bead, false), (FormShape::Louver, false), (FormShape::Louver, true), (FormShape::Dimple, true)] {
+    for (shape, reverse) in [(FormShape::Dimple, false), (FormShape::Bead, false), (FormShape::Louver, false), (FormShape::Louver, true), (FormShape::Dimple, true), (FormShape::DomedLouver, false), (FormShape::DomedLouver, true)] {
         for angle_deg in [0., 90., 30.] {
             let mut d = Document::new("t");
             let s = sk(&mut d, rect(0., 0., 100., 60.));
@@ -282,6 +282,46 @@ fn flat(d: &Document) -> BuildOutput { let mut d = d.clone(); x(&mut d, Extra::F
             near(flat(&d).volume, 12000. + 60. * 2. * (20. + PI * 2.), 1.);
         }
     }
+}
+
+/// Part of a ball on the sheet, hollow: against the same added up in strips.
+#[test] fn a_domed_louver() {
+    let make = |length: f64, width: f64, height: f64| {
+        let mut d = Document::new("t");
+        let s = sk(&mut d, rect(0., 0., 100., 60.));
+        x(&mut d, base(s));
+        let top = out(&d).faces.iter().find(|f| f.planar && f.normal.z > 0.9).unwrap().clone();
+        let mut s = Sketch::new();
+        let p = s.add_point(top.frame().to_local(DVec3::new(50., 30., 2.)));
+        s.add_entity(EntityKind::Point { p }, false);
+        let sketch = d.add_feature(FeatureKind::Sketch { plane: PlaneRef::Face(top.face_ref()), sketch: s });
+        x(&mut d, Extra::Form { sketch, shape: FormShape::DomedLouver, length, width, height, angle_deg: 0., reverse: false, part: Default::default(), path: String::new() });
+        d
+    };
+    let t = 2.;
+    for (l, w, h) in [(40., 10., 5.), (30., 15., 8.), (30., 15., 15.)] {
+        let a: f64 = l / 2.;
+        let (foot, deep) = ((a * a + w * w) / (2. * w), (a * a - h * h) / (2. * h));
+        let ball = foot.hypot(deep);
+        // How much of a ball lies over a height, behind the front.
+        let over = |r: f64, from: f64| {
+            let n = 1500;
+            let (size, mut sum) = (2. * r / n as f64, 0.);
+            for i in 0..n { for j in 0..n {
+                let (u, v) = (-r + size * (i as f64 + 0.5), foot - w + size * (j as f64 + 0.5));
+                let q = r * r - u * u - v * v;
+                if q > 0. { sum += (q.sqrt() - from.max(-q.sqrt())).max(0.); }
+            } }
+            sum * size * size
+        };
+        let o = out(&make(l, w, h));
+        assert_eq!(o.solid_count, 1);
+        near(size(&o).z, t + h, 1e-3);
+        near(o.volume, 12000. + over(ball, deep) - over(ball - t, deep - t), 0.6);
+    }
+    // Wider than half its length it would be cut off past the ball's middle.
+    let o = Kernel::new().rebuild(&make(30., 16., 5.), None);
+    assert!(o.errors.values().any(|e| e.contains("half its length")), "{:?}", o.errors);
 }
 
 #[test] fn cuts_across_a_bend() {

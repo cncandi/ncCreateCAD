@@ -29,7 +29,7 @@ pub enum Pic {
     RuledTangent, RuledNormal, RuledPlane, ExtendSame, ExtendLinear, FillHoles, FillEdges,
     DeformPoint, DeformCurve, StiffLow, StiffMid, StiffHigh,
     Bend, Twist, Taper, Stretch, HoldMiddle, HoldFirst, HoldSecond,
-    Louver, Bead, Dimple, OwnForm,
+    Louver, DomedLouver, Bead, Dimple, OwnForm,
     FillPerforation, FillCircles, FillSquares, FillPolygons, SeedCircle, SeedSquare, SeedDiamond, SeedPolygon, SeedFeature, SeedCut,
     ProfileSketch, ProfileCircle, PathFollow, PathConstant, OnFaces, OnSketch,
     Bore, Sink, Plain,
@@ -669,6 +669,13 @@ pub fn paint(painter: &Painter, rect: Rect, pic: Pic) {
         Pic::Louver => {
             g.sheet(&[(0.02, 0.72), (0.98, 0.72)], STEEL);
             g.sheet(&wave(16, |t| (0.2 + 0.56 * t, 0.7 - 0.42 * (t * std::f32::consts::FRAC_PI_2).sin())), GOLD);
+        }
+        Pic::DomedLouver => {
+            g.cuboid((0., 1.), (0., 1.), (-0.34, -0.16), STEELS);
+            g.fill(&arc((0.5, 0.66), 0.34, 0.46, 180.0, 360.0), GOLD);
+            g.fill(&arc((0.5, 0.66), 0.26, 0.24, 180.0, 360.0), GOLD_DARK);
+            g.path(&arc((0.5, 0.66), 0.34, 0.46, 180.0, 360.0), 1.0, INK);
+            g.path(&arc((0.5, 0.66), 0.26, 0.24, 180.0, 360.0), 1.0, INK);
         }
         Pic::Bead => {
             let mut v = vec![(0.02, 0.72), (0.26, 0.72)];

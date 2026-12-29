@@ -123,17 +123,26 @@ fn main() {
     // BASE=<file>: the part as ours made it, before anything is added.
     if let Some(to) = std::env::var_os("BASE") { let mut b = vec![]; if y.write_step(&mut b).is_ok() { let _ = std::fs::write(to, b); } }
     let mut dice = Dice(seed * 7919 + name.len() as u64 * 31 + o.edges.len() as u64);
-    let all: Vec<DVec3> = o.edges.iter().flat_map(|e| e.points.iter().copied()).collect();
-    let (lo, hi) = all.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
-    let (size, mid) = ((hi - lo).length(), (lo + hi) / 2.0);
-    let flat: Vec<usize> = (0..o.faces.len()).filter(|i| o.faces[*i].planar).collect();
-    let round: Vec<usize> = (0..o.edges.len()).filter(|i| { let e = &o.edges[*i].points; e.len() > 8 && e[0].distance(e[e.len() - 1]) < 1e-6 }).collect();
-    let tools: Vec<FeatureId> = d.features.iter().filter(|f| f.kind.is_tool_feature() && !f.suppressed).map(|f| f.id).collect();
     const SMALL: [f64; 9] = [0.1, 0.2, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0];
     const AXES: [StdAxis; 3] = [StdAxis::X, StdAxis::Y, StdAxis::Z];
     const PLANES: [StdPlane; 3] = [StdPlane::Front, StdPlane::Top, StdPlane::Right];
-    for (kind, n) in a[1].split(',').map(|k| k.split_once('=').unwrap_or((k, "1"))) {
-        for _ in 0..n.parse::<usize>().unwrap() {
+    let mut plan: Vec<(&str, usize)> = a[1].split(',').map(|k| k.split_once('=').unwrap_or((k, "1"))).map(|(k, n)| (k, n.parse().unwrap())).collect();
+    // CHAIN=<n>: that many one after the other, of any of those kinds; each is
+    // made on what came of the one before, as long as both say the same.
+    let chain: usize = std::env::var("CHAIN").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    if chain > 0 {
+        plan = (0..chain).map(|_| (plan[dice.n(plan.len())].0, 1)).collect();
+    }
+    let (mut kept, mut step) = (0, 0);
+    let (mut d, mut o, mut his) = (d, o, his);
+    for (kind, n) in plan {
+        for _ in 0..n {
+            let all: Vec<DVec3> = o.edges.iter().flat_map(|e| e.points.iter().copied()).collect();
+            let (lo, hi) = all.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (size, mid) = ((hi - lo).length(), (lo + hi) / 2.0);
+            let flat: Vec<usize> = (0..o.faces.len()).filter(|i| o.faces[*i].planar).collect();
+            let round: Vec<usize> = (0..o.edges.len()).filter(|i| { let e = &o.edges[*i].points; e.len() > 8 && e[0].distance(e[e.len() - 1]) < 1e-6 }).collect();
+            let tools: Vec<FeatureId> = d.features.iter().filter(|f| f.kind.is_tool_feature() && !f.suppressed).map(|f| f.id).collect();
             let mut c = d.clone();
             let i = dice.n(o.faces.len());
             let f = &o.faces[i];
@@ -466,7 +475,24 @@ fn main() {
                 let v = tried!(a, &d).0;
                 (v - q.0).abs() < 1e-6 * v.abs() || (v - q.0).abs() < 1e-3 * (q.0 - his.0).abs()
             }) } { "their sum" } else { say };
+            let what = if chain > 0 { format!("{what} after {kept}") } else { what };
             println!("{name}|{kind} {what}|{say}|{:+.5} {} {} {:.1}s|{:+.5} {} {} {:.1}s", p.0 - was.0, p.1, p.2, p.3, q.0 - his.0, q.1, q.2, q.3);
+            if chain > 0 && matches!(say, "both" | "their sum") {
+                o = x.rebuild(&c, None);
+                (was, his, d, kept) = (p.clone(), q.clone(), c.clone(), kept + 1);
+            }
+            // (Of a chain: what it was made on, and both results, by their number.)
+            if chain > 0 && matches!(say, "DIFFER" | "ONLY OCCT") && let Some(to) = std::env::var_os("CHAINS") {
+                step += 1;
+                let put = |n: &str, b: Vec<u8>| { let _ = std::fs::write(std::path::Path::new(&to).join(format!("{name}~{step}{kind}~{n}.step")), b); };
+                let (mut p, mut q, mut b) = (vec![], vec![], vec![]);
+                if x.write_step(&mut p).is_ok() { put("theirs", p); }
+                if say == "DIFFER" && y.write_step(&mut q).is_ok() { put("ours", q); }
+                let mut z = mendy_kernel_brep::Kernel::new();
+                z.rebuild(&mine(&d), None);
+                if z.write_step(&mut b).is_ok() { put("base", b); }
+                println!("    {name}~{step}{kind} {}", if say == "DIFFER" { parted(&x, &y) } else { String::new() });
+            }
             // THEIRS=<folder>: what only OCCT made, to be looked at by itself.
             if say == "ONLY OCCT" && let Some(to) = std::env::var_os("THEIRS") {
                 let mut b = vec![];

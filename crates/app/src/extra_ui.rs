@@ -2673,7 +2673,7 @@ pub fn panel(ui: &mut egui::Ui, cad: &Cad, e: &mut Extra, focus: &mut PmFocus) -
             group_opt(ui, "Positions", |ui| boxed(ui, 0, &one(*sketch), "A sketch with points, on a flat face of the sheet"));
             group_opt(ui, "Shape", |ui| {
                 use mendy_document::extra::FormShape;
-                choices(ui, shape, &[(FormShape::Louver, Pic::Louver, "Louver", ""), (FormShape::Bead, Pic::Bead, "Bead", ""), (FormShape::Dimple, Pic::Dimple, "Dimple", ""), (FormShape::Own, Pic::OwnForm, "A part of my own", "")]);
+                choices(ui, shape, &[(FormShape::Louver, Pic::Louver, "Louver", ""), (FormShape::DomedLouver, Pic::DomedLouver, "Domed Louver", ""), (FormShape::Bead, Pic::Bead, "Bead", ""), (FormShape::Dimple, Pic::Dimple, "Dimple", ""), (FormShape::Own, Pic::OwnForm, "A part of my own", "")]);
                 let own = *shape == mendy_document::extra::FormShape::Own;
                 if own {
                     ui.horizontal(|ui| {

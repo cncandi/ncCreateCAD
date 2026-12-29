@@ -170,7 +170,18 @@ impl Solid {
         Ok(self.made(m.body, m.from))
     }
     pub fn offset_faces(&self, faces: &[u64], by: f64) -> Result<Vec<Solid>, Error> {
-        crate::hollow::together(|| self.offset_by_all_ways(faces, by))
+        let made = crate::hollow::together(|| self.offset_by_all_ways(faces, by))?;
+        Ok(self.without_crumbs(made, by.abs()))
+    }
+    /// What faces moved that far leave of the body: not the crumbs in the
+    /// corners between them and those around them, smaller all across than
+    /// the way they went. (Bodies that were apart before are not told here.)
+    fn without_crumbs(&self, made: Vec<Solid>, way: f64) -> Vec<Solid> {
+        if made.len() < 2 || self.body.shells().len() > 1 {
+            return made;
+        }
+        let crumb = |s: &Solid| s.body.closed() && s.body.bbox().size() < way;
+        if made.iter().all(crumb) { made } else { made.into_iter().filter(|s| !crumb(s)).collect() }
     }
     fn offset_by_all_ways(&self, faces: &[u64], by: f64) -> Result<Vec<Solid>, Error> {
         // Moved in as far as the wall is thick, or farther, a face would come out
@@ -231,7 +242,9 @@ impl Solid {
     /// radians) and carried by a vector, the faces around them reaching them
     /// there.
     pub fn place_faces(&self, faces: &[u64], turn: Option<(DVec3, DVec3, f64)>, by: DVec3) -> Result<Vec<Solid>, Error> {
-        crate::hollow::together(|| self.place_by_all_ways(faces, turn, by))
+        let made = crate::hollow::together(|| self.place_by_all_ways(faces, turn, by))?;
+        // (A turn alone tells no one way for all of them.)
+        Ok(if turn.is_none() { self.without_crumbs(made, by.length()) } else { made })
     }
     fn place_by_all_ways(&self, faces: &[u64], turn: Option<(DVec3, DVec3, f64)>, by: DVec3) -> Result<Vec<Solid>, Error> {
         let part = |x: f64| turn.map_or(Tr::translation(by * x), |(o, d, a)| {
@@ -371,6 +384,19 @@ impl Solid {
                 }
             }
         }
+        let area = |m: &crate::boolean::Made, f: &crate::topo::F| m.body.faces.iter().filter(|g| g.id == f.id || m.from.iter().any(|p| p[0] == g.id && p[1] == f.id)).map(|g| g.props().area()).sum::<f64>();
+        // What grew up to a wall that lies in one plane with it is one face with
+        // that now.
+        let as_one = |m: crate::boolean::Made| -> crate::boolean::Made {
+            let grew: HashSet<u64> = b.faces.iter().filter(|f| area(&m, f) > f.props().area() * (1.0 + 1e-6)).map(|f| f.id).collect();
+            let of = |id: u64| m.from.iter().filter(move |p| p[0] == id).map(|p| p[1]);
+            let (body, new) = crate::clean::clean_if(&m.body, &|f, g| of(f.id).chain(of(g.id)).any(|o| grew.contains(&o)));
+            if grew.is_empty() || body.faces.len() == m.body.faces.len() || !body.closed() || (body.volume() - m.body.volume()).abs() > 1e-9 * m.body.volume() {
+                return m;
+            }
+            let from: HashSet<[u64; 2]> = new.iter().flat_map(|n| of(n[1]).map(move |o| [n[0], o])).collect();
+            crate::boolean::Made { body, from: from.into_iter().collect(), loose: m.loose }
+        };
         // A pocket is filled and a boss taken off, not the other way about; nor
         // is another body made of it.
         let size = b.volume();
@@ -407,8 +433,32 @@ impl Solid {
                 Ok(m) if shut(&m) && (right(&m) || other.is_empty()) => vec![m],
                 _ => other,
             };
+            // (Last, a gap filled as far as the next wall across it, which
+            // covers a part of that and of what else it runs along.)
+            if all.is_empty() {
+                let across = |s: &(Vec<u64>, bool)| {
+                    let mut ids = s.0.clone();
+                    for _ in 0..4 {
+                        let m = crate::mend::closed_up_by(b, &ids, &[crate::boolean::Op::Join]).ok()?;
+                        let near = beside(&ids);
+                        let grown = |f: &&crate::topo::F| !ids.contains(&f.id) && area(&m, f) > f.props().area() * (1.0 + 1e-6);
+                        // (A hollow round that went on along the gap would stay as a
+                        // tunnel through what was filled in: it goes as well.)
+                        let round: Vec<u64> = b.faces.iter().filter(|f| near.contains(&f.id) && f.flip && matches!(f.s, Surf::Cylinder { .. })).filter(grown).map(|f| f.id).collect();
+                        if !round.is_empty() {
+                            ids.extend(round);
+                            continue;
+                        }
+                        let more = m.body.volume() - size;
+                        let good = shut(&m) && right(&m) && !b.faces.iter().filter(|f| !near.contains(&f.id)).any(|f| grown(&f)) && calmly(&m, &ids, true) && more > 0.0 && more < size * 2.0;
+                        return good.then_some(m);
+                    }
+                    None
+                };
+                all = sets.iter().filter(|s| s.1).filter_map(across).collect();
+            }
         }
-        let m = all.into_iter().min_by(|x, y| more(x).abs().total_cmp(&more(y).abs())).ok_or(Error::Validation(why))?;
+        let m = as_one(all.into_iter().min_by(|x, y| more(x).abs().total_cmp(&more(y).abs())).ok_or(Error::Validation(why))?);
         Ok(self.pieces(m.body, m.from))
     }
     /// The faces that hang together with these over edges where the body is cut

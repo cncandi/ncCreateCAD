@@ -705,3 +705,27 @@ fn a_round_moved_in_by_its_radius() {
     assert!(s.offset_faces(&[round], -0.5).is_ok());
     assert!(s.offset_faces(&[round], 0.5).unwrap()[0].volume() > s.volume());
 }
+
+/// One wall of a channel deleted, and the foot of the other is rounded: the
+/// channel is filled, and no tunnel stays where the round was.
+#[test]
+fn a_wall_of_a_channel_with_a_round() {
+    let v = DVec3::new;
+    let cut = |a: &Solid, b: &Solid| Solid::from(boolean::combine(a.body(), b.body(), boolean::Op::Cut).unwrap().body);
+    // (With holes in its lip, so that the lip is not what goes.)
+    for r in [0.0, 1.0] {
+        let s = cut(&Solid::cube(v(0.0, 0.0, 0.0), v(60.0, 40.0, 20.0)), &Solid::cube(v(-1.0, 10.0, 10.0), v(61.0, 30.0, 21.0)));
+        let s = [10.0, 30.0, 50.0].iter().fold(s, |s, x| cut(&s, &Solid::cube(v(x - 2.0, 3.0, 15.0), v(x + 2.0, 7.0, 21.0))));
+        let s = if r > 0.0 {
+            let e: Vec<Edge> = s.iter_edge().filter(|e| [e.start_point(), e.end_point()].iter().all(|p| (p.y - 30.0).abs() < 1e-6 && (p.z - 10.0).abs() < 1e-6)).map(|e| e.share()).collect();
+            assert_eq!(e.len(), 1);
+            s.fillet_edges(r, &e).unwrap()
+        } else { s };
+        let f = s.iter_face().find(|f| f.center().distance(v(30.0, 10.0, 15.0)) < 1e-6).unwrap();
+        let m = s.delete_faces(&[f.id()]).unwrap_or_else(|e| panic!("{r}: {e}"));
+        assert_eq!(m.len(), 1);
+        assert!(m[0].is_valid());
+        assert!((m[0].volume() - 60.0 * 40.0 * 20.0 + 3.0 * 80.0).abs() < 1e-6, "{r}: {}", m[0].volume());
+        assert_eq!(m[0].iter_face().count(), 21, "{r}");
+    }
+}

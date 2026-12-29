@@ -249,7 +249,7 @@ fn catalog() -> Vec<(String, &'static str, FeatureKind)> {
             K::SketchedBend => "Sheet metal: a bend along a sketch line.",
             K::MiterFlange => "Sheet metal: flanges along edges that meet in a miter.",
             K::Jog => "Sheet metal: two bends that offset part of the sheet.",
-            K::Form => "Sheet metal: louvers, dimples, beads or a forming tool part pressed in.",
+            K::Form => "Sheet metal: louvers (Louver, DomedLouver), dimples, beads or a forming tool part pressed in.",
             K::LoftedBend => "Sheet metal: a sheet from one outline to another.",
             K::FlatPattern => "Sheet metal: unfold the part.",
             K::Flex => "Bend, twist, taper or stretch bodies.",

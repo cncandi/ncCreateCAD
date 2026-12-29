@@ -810,3 +810,75 @@ fn a_hole_in_parts() {
         assert!((now.1 - whole.1).abs() < 2e-3 && (now.2 - whole.2).abs() < 2e-3, "{now:?}, but whole {whole:?}");
     }
 }
+
+/// All of the top of a box whose upright edges are rounded, rounded or
+/// bevelled by more than they are: the small rounds end in it. By slices: the
+/// rectangle drawn in, but for the corners the small rounds took before.
+#[test]
+fn more_than_the_corner_is_rounded_by() {
+    let v = DVec3::new;
+    let (a, b, h, c) = (40.0, 30.0, 20.0, 2.0);
+    // What a slice drawn in by `d` has: the rounded corners reach (1 - 1/√2)
+    // of `c` along the diagonal; by strips where both are in play.
+    let slice = |d: f64| {
+        let (w, l) = (a / 2.0 - d, b / 2.0 - d);
+        let n = 4000;
+        (0..n).map(|i| {
+            let x = w * (i as f64 + 0.5) / n as f64;
+            let u = x - (a / 2.0 - c);
+            let y = if u > 0.0 { b / 2.0 - c + (c * c - u * u).sqrt() } else { b / 2.0 };
+            y.min(l) * w / n as f64
+        }).sum::<f64>() * 4.0
+    };
+    // (Last with a round at the other end of the small ones, which they go on into.)
+    for (pocket, foot) in [(false, false), (true, false), (false, true)] {
+        let x = Solid::cube(v(-a / 2.0, -b / 2.0, 0.0), v(a / 2.0, b / 2.0, h));
+        let up: Vec<Edge> = x.iter_edge().filter(|e| (e.start_point().z - e.end_point().z).abs() > 1.0).map(|e| e.share()).collect();
+        let x = x.fillet_edges(c, &up).unwrap();
+        let low: Vec<Edge> = x.iter_edge().filter(|e| e.start_point().z < 1e-6 && e.end_point().z < 1e-6).map(|e| e.share()).collect();
+        let x = if foot { x.fillet_edges(1.5, &low).unwrap() } else { x };
+        // The same as a pocket, its floor where the top was.
+        let s = if pocket { Solid::from(boolean::combine(Solid::cube(v(-40.0, -40.0, 1.0), v(40.0, 40.0, 50.0)).body(), x.body(), boolean::Op::Cut).unwrap().body) } else { x };
+        let top: Vec<Edge> = s.iter_edge().filter(|e| (e.start_point().z - h).abs() < 1e-6 && (e.end_point().z - h).abs() < 1e-6).map(|e| e.share()).collect();
+        assert_eq!(top.len(), 8);
+        for r in [2.5, 3.0, 5.0] {
+            for round in [true, false] {
+                let m = if round { s.fillet_edges(r, &top) } else { s.chamfer_edges(r, &top) }.unwrap_or_else(|e| panic!("{r} {round} {pocket} {foot}: {e}"));
+                assert!(m.is_valid());
+                let n = 400;
+                let less: f64 = (0..n).map(|i| {
+                    let z = r * (i as f64 + 0.5) / n as f64;
+                    let d = if round { r - (r * r - (r - z) * (r - z)).sqrt() } else { r - z };
+                    (slice(0.0) - slice(d)) * r / n as f64
+                }).sum();
+                let got = (m.volume() - s.volume()) * if pocket { 1.0 } else { -1.0 };
+                assert!((got - less).abs() < 2e-3 * less, "{r} {round} {pocket} {foot}: {got} for {less}");
+            }
+        }
+    }
+}
+
+/// The same where the corner is of narrow flat faces, not of one round one,
+/// and just as large as the round: whichever edge comes first.
+#[test]
+fn as_much_as_a_corner_of_flat_faces() {
+    let (n, r) = (12, 5.0f64);
+    let mut p = vec![DVec3::new(0.0, 0.0, 0.0), DVec3::new(40.0, 0.0, 0.0)];
+    p.extend((0..=n).map(|i| { let a = PI / 2.0 * i as f64 / n as f64; DVec3::new(40.0 - r + r * a.cos(), 30.0 - r + r * a.sin(), 0.0) }));
+    p.push(DVec3::new(0.0, 30.0, 0.0));
+    let s = Solid::extrude(&Edge::polygon(&p).unwrap(), DVec3::Z * 20.0).unwrap();
+    let top = picked(&s, &|e| e.start_point().z > 19.9 && e.end_point().z > 19.9);
+    assert_eq!(top.len(), n + 4);
+    let mut first: Option<f64> = None;
+    for step in [1, 3, 5, 15] {
+        let e: Vec<Edge> = (0..top.len()).map(|i| top[(i * step) % top.len()].share()).collect();
+        for r in [r, 7.0] {
+            let m = s.fillet_edges(r, &e).unwrap_or_else(|e| panic!("{step} {r}: {e}"));
+            assert!(m.is_valid());
+            let less = s.volume() - m.volume();
+            if r == 5.0 {
+                assert!((less - *first.get_or_insert(less)).abs() < 0.02 * less, "{step}: {less} and {first:?}");
+            }
+        }
+    }
+}
