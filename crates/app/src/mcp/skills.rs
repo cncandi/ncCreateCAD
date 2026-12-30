@@ -27,7 +27,6 @@ pub const SKILLS: &[Skill] = &[
     Skill { name: "mendy-sheetmetal", short: "Sheet metal and flat patterns", files: &[file!("mendy-sheetmetal", "SKILL.md")] },
     Skill { name: "mendy-printing", short: "design for 3D printing", files: &[file!("mendy-printing", "SKILL.md")] },
     Skill { name: "mendy-simulation", short: "Strength, vibration and heat of a part", files: &[file!("mendy-simulation", "SKILL.md")] },
-    Skill { name: "mendy-cam", short: "Toolpaths and G-code for a CNC mill or lathe", files: &[file!("mendy-cam", "SKILL.md")] },
     Skill { name: "mendy-reporting", short: "When something goes wrong", files: &[file!("mendy-reporting", "SKILL.md")] },
 ];
 

@@ -20,7 +20,6 @@ pub mod profile;
 pub mod repair;
 pub mod shapes;
 pub mod silhouette;
-pub mod cam;
 pub mod simulation;
 pub mod sketch;
 pub mod sketch3d;

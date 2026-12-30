@@ -4,13 +4,13 @@ on:
   push:
     branches: [nightbuild]  # builds the installer to try, publishes nothing
     tags: ["v*"]
-  workflow_dispatch:        # para may "Run workflow" na button
+  workflow_dispatch:        # for the "Run workflow" button
 
 permissions:
   contents: read
 
 env:
-  CARGO_PROFILE_RELEASE_STRIP: "true"   # mas maliit na binary
+  CARGO_PROFILE_RELEASE_STRIP: "true"   # a smaller program
 
 jobs:
   # The release, as a draft until all the files are on it.

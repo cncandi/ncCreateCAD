@@ -77,14 +77,6 @@ plain words beside the colored model. It is a guide for design, not a certificat
 
 ![Air flowing around a bar](docs/images/simulation.webp)
 
-### CAM (experimental)
-
-The CAM tab turns a part into programs for a CNC mill, router or lathe: say how
-it is held and which tools you have, and it plans the operations, makes the
-toolpaths, tries them on the stock and shows what they leave or cut too deep.
-It writes no G-code while it finds something wrong. **No part has been cut with
-it yet.** Check every program, and run it in the air first.
-
 ### Drawings
 
 Standard, section and detail views come from the model and follow it. Drag
@@ -149,7 +141,6 @@ were built through the MCP commands by the programs in
 | **Hardware** | ISO and inch screws, nuts, washers, pins and bearings; drag them into holes, or let Smart Fasteners fill every hole |
 | **Motion studies** | Rotary and linear motors (constant speed, distance, oscillating, data points), also relative to another component; springs; keys over time for positions, distance and angle mates, appearance, exploded view and camera; Autokey; animation wizard; video (MP4, needs ffmpeg), animated GIF or pictures. Motion Analysis: gravity, forces and torques, springs with damping, contact with friction and bounce; plots of motor torque and power, mate and contact forces, speeds and energy |
 | **Simulation** | Static stress (displacement, factor of safety, animated bending), fatigue life, frequency, buckling, thermal, drop test, airflow (drag, pressure, flow lines) and topology (less material, saved as STL); fixtures, forces, pressure, torque, bearing loads, gravity, spin and heat; assemblies that are bonded, in contact with friction, or bolted |
-| **CAM (experimental)** | 2.5 axis milling (face, pocket, slot mill and peel mill in loops, contour with tabs, side and spring passes, drill, tap and ream, helical bore, chamfer, thread mill, engrave, V-carve), 3 axis (adaptive clearance, flat area, parallel, Z level, constant stepover, radial, spiral, pencil mill, curve project), 4 axis (a part in a rotary axis, cut all round while it turns), 5 axis (a ball that leans along the shape, swarf milling of leaning walls), rest machining: each operation takes only what those before it left; operations sorted in the usual order, contain and avoid areas, linear, circular and mirrored patterns of operations, slower feed in corners, wear compensation (G41, G42), a tool library for every part, vises, clamps, screws and chucks that the tools go around, any orientation, several setups that go on with what the one before left, tilt tables, turning (face, rough, finish, bore, groove, thread, cut off); speeds and feeds by material; simulation of the stock, with checks for gouges, rapid moves into material and the holder; G-code for GRBL, LinuxCNC, Mach3, Fanuc, Haas and Sinumerik; a job report to print for each setup, with pictures, zero, fixtures and the tools of each program |
 | **Drawings** | Standard, projected, auxiliary, section, detail, broken-out, broken, cropped and exploded views, of the open model or any other; View Palette; dimensions that can drive the part; notes, balloons, hole callouts, geometric tolerances, surface finish and weld symbols; hole, revision, body and cut list tables; title block, several sheets |
 | **Appearance** | A library of appearances (metal, plastic, wood, glass, textures) for parts, bodies, features and faces, dragged onto the model or picked; decals, scenes with lights and reflections; shaded, hidden lines removed or visible, wireframe |
 | **Render** | Final Render: a path tracer with a floor, shadows, reflections and denoising; saved as PNG |
@@ -175,9 +166,7 @@ thicker by the sheet, so round its edges. Scale is the same in all directions.
 A static simulation makes its mesh finer by itself where holes and fillets bear the
 most; against textbook cases stress comes within about 4 % and bending within 3 %.
 A simulation takes materials as springy: it tells when they yield, not what happens
-after. CAM checks only the fixtures that are given to it, as simple shapes, and
-takes hollows beneath the stock of a turned over setup as full; it does not know
-the chuck of a rotary axis, nor the table of a 5 axis machine. IGES files are not read or written.
+after. IGES files are not read or written.
 
 ## Install
 
@@ -270,7 +259,6 @@ built by OpenCASCADE. The browser version has OpenCASCADE alone.
 | [`crates/kernel`](crates/kernel) | Rebuilds the features into solids, on OpenCASCADE |
 | [`crates/kernel-brep`](crates/kernel-brep), [`crates/engine`](crates/engine) | The same on mendy-brep, and which of the two the application uses |
 | [`crates/fea`](crates/fea) | Simulation: the mesher and the solvers |
-| [`crates/cam`](crates/cam) | CAM: toolpaths, their check, and the programs for the machines (experimental) |
 | [`crates/app`](crates/app) | User interface and 3D view |
 | [`vendor/cadrum`](vendor/cadrum) | Rust bindings to OpenCASCADE, with small additions in Rust and C++ |
 

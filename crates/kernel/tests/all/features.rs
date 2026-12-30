@@ -776,7 +776,7 @@ fn sweep_options() {
     near(vol(&d), PI * 40. / 3. * (25. + 50. + 100.), 1e-3);
 }
 
-/// Triangles for toolpaths: closed, and within the asked distance of the
+/// Fine triangles: closed, and within the asked distance of the
 /// true shape, however big it is.
 #[test]
 fn triangles_as_fine_as_asked() {

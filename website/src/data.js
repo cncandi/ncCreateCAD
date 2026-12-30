@@ -46,7 +46,6 @@ export const areas = [
   ['Hardware', 'Screws, nuts, washers, pins and bearings in ISO and inch sizes. Drag one onto a hole and it takes the size and length, or let Smart Fasteners fill every hole'],
   ['Motion', 'Motion studies with key points and motors along the mates; play them, or save them as MP4, GIF or pictures'],
   ['Simulation', 'Stress, factor of safety, fatigue, vibration, buckling, temperatures, drop tests, airflow and lighter shapes, of parts and bolted assemblies; motion with gravity, forces and contact'],
-  ['CAM (experimental)', 'Toolpaths for CNC mills, routers and lathes: pockets, contours, holes, threads, engraving and 3D shapes, around vises and clamps, side after side; tried on the stock first, then written as G-code, with a job report to print for each setup. No part has been cut with it yet: run every program in the air first'],
   ['Drawings', 'Projected, section, detail, broken-out and cropped views; notes, balloons, tolerances, weld symbols; bill of materials, cut lists and hole tables'],
   ['Evaluate', 'Measure, mass properties, section view, interference and clearance checks, compare two parts, geometry check, draft and thickness analysis, zebra stripes and curvature'],
   ['Appearance', 'Appearances, decals and scenes; shaded, hidden lines removed or visible, wireframe'],

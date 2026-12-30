@@ -446,15 +446,13 @@ pub enum CmTab {
     Weldments,
     Evaluate,
     Simulation,
-    /// Toolpaths for mills and lathes; experimental.
-    Cam,
     Render,
     /// The plugins' buttons; shown when there are some.
     Plugins,
 }
 
 impl CmTab {
-    pub const ALL: [CmTab; 10] = [CmTab::Features, CmTab::Sketch, CmTab::Surfaces, CmTab::Sheet, CmTab::Weldments, CmTab::Evaluate, CmTab::Simulation, CmTab::Cam, CmTab::Render, CmTab::Plugins];
+    pub const ALL: [CmTab; 9] = [CmTab::Features, CmTab::Sketch, CmTab::Surfaces, CmTab::Sheet, CmTab::Weldments, CmTab::Evaluate, CmTab::Simulation, CmTab::Render, CmTab::Plugins];
 
     /// Its name on the tab.
     pub fn name(self) -> &'static str {
@@ -466,7 +464,6 @@ impl CmTab {
             CmTab::Weldments => "Weldments",
             CmTab::Evaluate => "Evaluate",
             CmTab::Simulation => "Simulation",
-            CmTab::Cam => "CAM",
             CmTab::Render => "Render Tools",
             CmTab::Plugins => "Plugins",
         }
@@ -846,7 +843,6 @@ pub struct Cad {
     pub eval: crate::evaluate::Eval,
     /// The study that is open, and what it found.
     pub sim: crate::sim::Sim,
-    pub cam: crate::cam::Cut,
     /// The drawing of this part, and whether it is in front.
     pub drawing: Option<Box<crate::drawing::Dwg>>,
     pub in_drawing: bool,
@@ -1086,7 +1082,6 @@ impl Default for Cad {
             eq_menu: None,
             eval: Default::default(),
             sim: Default::default(),
-            cam: Default::default(),
             drawing: None,
             in_drawing: false,
             asm: None,

@@ -112,13 +112,10 @@ pub fn receive(cad: &mut Cad) {
                 // Added fonts are kept here too, but are not documents.
                 let fonts: Vec<String> = l.iter().filter(|f| f.name.starts_with(crate::font_pick::KEPT)).map(|f| f.name.clone()).collect();
                 l.retain(|f| !f.name.starts_with(crate::font_pick::KEPT));
-                if l.iter().any(|f| f.name == crate::cam::shelf::KEPT) {
-                    crate::cam::shelf::load_from_browser();
-                }
                 if l.iter().any(|f| f.name == crate::lang::KEPT) {
                     crate::lang::load_from_browser();
                 }
-                l.retain(|f| f.name != crate::cam::shelf::KEPT && f.name != crate::lang::KEPT);
+                l.retain(|f| f.name != crate::lang::KEPT);
                 crate::font_pick::load_from_browser(&fonts);
                 *LIST.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
             }

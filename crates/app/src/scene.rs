@@ -196,8 +196,6 @@ pub fn sync_edges(cad: Res<Cad>, store: Res<GizmoConfigStore>, mut lines: ResMut
     let k = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        let ways = cad.cam.lines && crate::cam::active(&cad);
-        (if ways { cad.cam.version } else { 0 }, cad.cam.showing(), ways).hash(&mut h);
         (cad.sim.version, cad.sim.showing(), cad.uid, cad.out_version, kept, cad.eval.version, cad.eval.section.is_some(), hatch, dark, &cad.hidden).hash(&mut h);
         col.to_srgba().to_f32_array().map(f32::to_bits).hash(&mut h);
         h.finish()
@@ -207,12 +205,7 @@ pub fn sync_edges(cad: Res<Cad>, store: Res<GizmoConfigStore>, mut lines: ResMut
     }
     *key = k;
     let mut a = GizmoAsset::new();
-    for (l, c) in crate::cam::lines(&cad) {
-        a.linestrip(l, c);
-    }
-    if cad.cam.showing() {
-        // (The stock has no edges.)
-    } else if let Some(found) = crate::sim::lines(&cad) {
+    if let Some(found) = crate::sim::lines(&cad) {
         let col = if cad.sim.field == Some(crate::sim::Field::Mesh) { col.with_alpha(0.45) } else { col };
         for [p, q, r] in found {
             a.linestrip([p, q, r], col);
@@ -454,7 +447,7 @@ pub fn sync_meshes(
     ghost: Query<&Mesh3d, (With<SeeThroughMesh>, Without<BodyMesh>, Without<PreviewMesh>, Without<HighlightMesh>, Without<PlanesMesh>)>,
 ) {
     if let Ok((h, mut vis)) = body.single_mut() {
-        let version = (cad.sim.version << 32).wrapping_add(cad.cam.version << 40).wrapping_add((cad.cam.showing() as u64) << 1).wrapping_add(cad.sim.showing() as u64).wrapping_add(cad.shape_version.wrapping_mul(1 << 24)).wrapping_add(cad.eval.version).wrapping_add(cad.looks.stamp << 48).wrapping_add(matches!(cad.display, DisplayStyle::ShadedEdges | DisplayStyle::Shaded) as u64);
+        let version = (cad.sim.version << 32).wrapping_add(cad.sim.showing() as u64).wrapping_add(cad.shape_version.wrapping_mul(1 << 24)).wrapping_add(cad.eval.version).wrapping_add(cad.looks.stamp << 48).wrapping_add(matches!(cad.display, DisplayStyle::ShadedEdges | DisplayStyle::Shaded) as u64);
         if cache.body_version != version {
             cache.body_version = version;
             if let Some(mut m) = meshes.get_mut(&h.0) {
@@ -466,7 +459,7 @@ pub fn sync_meshes(
                     (0..faces.len()).filter(|t| !cad.out.faces.get(faces[*t]).is_some_and(|f| cad.body_hidden(f.solid) || cad.body_see_through(f.solid)) && !crate::looks::covered(&cad, faces[*t])).collect()
                 });
                 let colors = if cad.eval.tri_colors.is_empty() { &cad.tint } else { &cad.eval.tri_colors };
-                *m = non_empty(if let Some(found) = crate::cam::model(&cad).or_else(|| crate::sim::model(&cad)) {
+                *m = non_empty(if let Some(found) = crate::sim::model(&cad) {
                     found
                 } else if let Some(s) = &cad.eval.section {
                     colored(&s.cut.mesh, &s.colors)
@@ -507,7 +500,7 @@ pub fn sync_meshes(
                 });
             }
         }
-        let shown = matches!(cad.display, DisplayStyle::ShadedEdges | DisplayStyle::Shaded) || !cad.eval.tri_colors.is_empty() || cad.eval.section.is_some() || cad.sim.showing() || cad.cam.showing();
+        let shown = matches!(cad.display, DisplayStyle::ShadedEdges | DisplayStyle::Shaded) || !cad.eval.tri_colors.is_empty() || cad.eval.section.is_some() || cad.sim.showing();
         // Components being dragged are drawn as pieces (`sync_moving`).
         let want = if shown && cad.moving.is_none() { Visibility::Inherited } else { Visibility::Hidden };
         if *vis != want {
@@ -535,7 +528,7 @@ pub fn sync_meshes(
                 faces.push((*f, rgba(crate::prefs::select(), 0.45)));
             }
         }
-        for f in crate::sim::lit(&cad).into_iter().chain(crate::cam::lit(&cad).0) {
+        for f in crate::sim::lit(&cad) {
             faces.push((f, rgba(crate::prefs::select(), 0.45)));
         }
         if let Some(pm) = &cad.pm {
@@ -828,7 +821,7 @@ pub fn draw_scene(cad: Res<Cad>, vi: Res<ViewInfo>, mut rims: Local<crate::looks
             }
         }
         // The outline of what is round.
-        if cut.is_none() && !cad.sim.showing() && !cad.cam.showing() && matches!(cad.display, DisplayStyle::Wireframe | DisplayStyle::HiddenVisible | DisplayStyle::HiddenRemoved) {
+        if cut.is_none() && !cad.sim.showing() && matches!(cad.display, DisplayStyle::Wireframe | DisplayStyle::HiddenVisible | DisplayStyle::HiddenRemoved) {
             rims.update(&cad);
             let eye = vi.eye.map(|e| vi.target - vi.forward() * e);
             for (a, b) in rims.seen(&cad, vi.forward(), eye, vi.scale) {
@@ -931,7 +924,7 @@ pub fn draw_scene(cad: Res<Cad>, vi: Res<ViewInfo>, mut rims: Local<crate::looks
         }
     }
     // Highlighted edges
-    let mut hl_edges: Vec<(usize, Color)> = cad.selection.iter().filter_map(|s| if let Sel::Edge(e) = s { Some((*e, crate::prefs::select())) } else { None }).chain(crate::cam::lit(&cad).1.into_iter().map(|e| (e, crate::prefs::select()))).collect();
+    let mut hl_edges: Vec<(usize, Color)> = cad.selection.iter().filter_map(|s| if let Sel::Edge(e) = s { Some((*e, crate::prefs::select())) } else { None }).collect();
     if let Some(pm) = &cad.pm {
         let refs: Vec<EdgeRef> = match &pm.draft {
             FeatureKind::Fillet { edges, .. } | FeatureKind::Chamfer { edges, .. } => edges.clone(),

@@ -57,10 +57,6 @@ fn ends(t: &str) -> (&str, &str) {
 
 /// A word or a name, as it is in the table.
 fn word(t: &str, l: usize) -> Option<&'static str> {
-    // The tab, not the part of a machine.
-    if t == "CAM" {
-        return None;
-    }
     table().get(&t.to_lowercase()).map(|r| r[l]).filter(|w| !w.is_empty())
 }
 
@@ -293,7 +289,6 @@ mod tests {
         assert_eq!(de("System Options - General").as_deref(), Some("Systemoptionen - Allgemein"));
         assert_eq!(de("Solid Bodies(12)").as_deref(), Some("Volumenkörper(12)"));
         assert_eq!(de("Editing Block").as_deref(), Some("Bearbeitung: Block"));
-        assert_eq!(de("CAM"), None);
         assert_eq!(de("Mass: 12 g").as_deref(), Some("Masse: 12 g"));
         assert_eq!(de("Extruded\nCut").as_deref(), Some("Linear ausgetragener\nSchnitt"));
         assert_eq!(translate("Extruded\nBoss/Base", 6).as_deref(), Some("押し出し\nボス/ベース"));
