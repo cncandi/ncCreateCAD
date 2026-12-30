@@ -4980,7 +4980,7 @@ Icon size	Symbolgröße
 Small	Klein
 Large	Groß
 Extra Large	Sehr groß
-Largest	Am größten
+Largest	Maximal
 Show Text Below Icons	Text unter Symbolen anzeigen
 Without it, the name of a command is seen when the pointer rests on its icon	Ohne Text erscheint der Name des Befehls, wenn der Mauszeiger auf dem Symbol steht
 A right-click on the CommandManager changes both as well.	Beides lässt sich auch mit einem Rechtsklick auf die Befehlsleiste ändern.

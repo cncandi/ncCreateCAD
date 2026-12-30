@@ -57,7 +57,7 @@ fn keep(p: Prefs) {
 /// The menu of a right-click anywhere on a CommandManager, also on its buttons.
 pub fn context_menu(bar: &egui::Response) {
     let ctx = &bar.ctx;
-    let here = ctx.input(|i| i.pointer.secondary_clicked().then(|| i.pointer.interact_pos()).flatten()).is_some_and(|p| bar.rect.contains(p) && ctx.layer_id_at(p) == Some(bar.layer_id));
+    let here = ctx.input(|i| i.pointer.secondary_clicked().then(|| i.pointer.interact_pos()).flatten()).is_some_and(|p| bar.rect.contains(p) && ctx.layer_id_at(p).is_none_or(|l| l == bar.layer_id));
     egui::Popup::menu(bar).open_memory(here.then_some(egui::SetOpenCommand::Bool(true))).at_pointer_fixed().show(|ui| {
         let mut p = prefs::get();
         if menu_check(ui, &mut p.icon_text, Icon::Text, "Show Text Below Icons").changed() {

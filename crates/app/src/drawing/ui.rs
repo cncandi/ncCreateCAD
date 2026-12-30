@@ -237,6 +237,7 @@ fn hint(dwg: &Dwg) -> &'static str {
 fn menu_bar(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, bar: &mut TitleBar, quit: &mut bool, act: &mut Act) {
     egui::Panel::top("dwg_menubar").frame(egui::Frame::new().fill(BAR).inner_margin(egui::Margin::symmetric(6, 2))).show(ui, |ui| {
         ui.horizontal(|ui| {
+            ui.set_min_height(crate::toolbars::menu_bar() + 6.0);
             crate::home::brand(ui, bar);
             ui.separator();
             ui.scope(|ui| {

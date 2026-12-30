@@ -52,6 +52,7 @@ pub fn brand(ui: &mut egui::Ui, bar: &mut TitleBar) {
 pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, bar: &mut TitleBar, quit: &mut bool) {
     egui::Panel::top("home_menubar").frame(egui::Frame::new().fill(Color32::from_rgb(232, 234, 238)).inner_margin(egui::Margin::symmetric(6, 2))).show(ui, |ui| {
         ui.horizontal(|ui| {
+            ui.set_min_height(crate::toolbars::menu_bar() + 6.0);
             brand(ui, bar);
             ui.separator();
             ui.scope(|ui| {

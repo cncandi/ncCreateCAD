@@ -336,6 +336,7 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
     egui::Panel::top("menubar").frame(egui::Frame::new().fill(Color32::from_rgb(232, 234, 238)).inner_margin(egui::Margin::symmetric(6, 2))).show(ui, |ui| {
         ui.horizontal(|ui| {
             // Brand
+            ui.set_min_height(crate::toolbars::menu_bar() + 6.0);
             crate::home::brand(ui, bar);
             ui.separator();
             // MenuBar would claim the whole row; plain menu buttons leave room

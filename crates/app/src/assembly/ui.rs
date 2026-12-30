@@ -51,6 +51,7 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut 
             ui.disable();
         }
         ui.horizontal(|ui| {
+            ui.set_min_height(crate::toolbars::menu_bar() + 6.0);
             crate::home::brand(ui, bar);
             ui.separator();
             ui.scope(|ui| {
