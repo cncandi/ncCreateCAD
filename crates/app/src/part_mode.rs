@@ -58,7 +58,7 @@ pub fn part_input(mut cad: ResMut<Cad>, vi: Res<ViewInfo>, buttons: Res<ButtonIn
     }
     // While the view turns, pans or zooms, nothing under the cursor is
     // looked for or lit.
-    if buttons.pressed(MouseButton::Middle) {
+    if buttons.pressed(MouseButton::Middle) || cad.right_drag {
         cad.hover = None;
         return;
     }

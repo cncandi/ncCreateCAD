@@ -252,8 +252,7 @@ pub fn ui_system(
     if !compact && !assembly {
         flyout_tree(&ctx, vp, &mut cad);
     }
-    // The view cube has the triad's axes, in the same corner.
-    if crate::prefs::get().triad && !crate::prefs::get().view_cube && !recording {
+    if crate::prefs::get().triad && !recording {
         triad(&painter, vp, &vi, false);
     }
     if !recording {
@@ -304,7 +303,7 @@ pub fn ui_system(
     // ---- input routing ----
     let pos = ctx.pointer_latest_pos();
     let over_layer = pos.and_then(|p| ctx.layer_id_at(p)).is_some_and(is_ui_layer);
-    layout.pointer_over_ui = cad.prompt.is_some() || cad.notice.is_some() || pos.is_none_or(|p| !vp.contains(p)) || over_layer || ctx.egui_is_using_pointer() && !buttons.pressed(MouseButton::Middle);
+    layout.pointer_over_ui = cad.prompt.is_some() || cad.notice.is_some() || pos.is_none_or(|p| !vp.contains(p)) || over_layer || ctx.egui_is_using_pointer() && !buttons.pressed(MouseButton::Middle) && !cad.right_drag;
     layout.over_selector = !recording && !cad.in_drawing && !cad.home && crate::view_selector::show(&ctx, &painter, vp, &vi, &mut cad, !layout.pointer_over_ui);
     if !layout.pointer_over_ui && !layout.over_selector && !recording && touch.gesture.is_none() {
         crate::cursor::badge(&ctx, &cad, vp);
@@ -1339,7 +1338,7 @@ fn hint(cad: &Cad) -> String {
         };
     }
     if let Some(a) = cad.asm.as_ref().filter(|a| a.editing.is_none()) {
-        let text = if a.busy() { "Set the options, then OK or Enter. Esc cancels." } else { "Drag components to move them, with the right button to rotate them, with Ctrl to copy them." };
+        let text = if a.busy() { "Set the options, then OK or Enter. Esc cancels." } else { if crate::mouse::right_turns() { "Drag components to move them, with Alt and the right button to rotate them, with Ctrl to copy them." } else { "Drag components to move them, with the right button to rotate them, with Ctrl to copy them." } };
         return text.into();
     }
     if cad.home {
@@ -1347,6 +1346,9 @@ fn hint(cad: &Cad) -> String {
     }
     if let Some(pm) = &cad.pm {
         return format!("{}: set the parameters and click OK.", pm.cmd.title());
+    }
+    if crate::mouse::right_turns() {
+        return "ncCreateCAD — right-drag to rotate, middle-drag to pan, wheel to zoom.".into();
     }
     "ncCreateCAD — middle-drag to rotate, Ctrl+middle-drag to pan, wheel to zoom.".into()
 }
@@ -5904,7 +5906,7 @@ fn popups(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
     }
     if cad.orientation_popup {
         let mut open = true;
-        egui::Window::new("Orientation").open(&mut open).collapsible(false).resizable(false).pivot(Align2::RIGHT_TOP).default_pos(pos2(vi.viewport.max.x - 12.0, vi.viewport.min.y + 50.0)).show(ctx, |ui| {
+        egui::Window::new("Orientation").open(&mut open).collapsible(false).resizable(false).pivot(Align2::RIGHT_TOP).default_pos(pos2(vi.viewport.max.x - 120.0, vi.viewport.min.y + 50.0)).show(ctx, |ui| {
             let mut on = crate::prefs::get().view_selector;
             if ui.checkbox(&mut on, "View Selector").on_hover_text("The cube around the model: click a face, an edge or a corner to look from there (Ctrl+Space: the cube alone)").changed() {
                 let _ = crate::prefs::set(crate::prefs::Prefs { view_selector: on, ..crate::prefs::get() });

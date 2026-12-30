@@ -297,13 +297,13 @@ pub fn menu(ui: &mut egui::Ui) {
     });
 }
 
-/// The browser keeps no options, but the language, the keys and the icons, among its files.
+/// The browser keeps no options, but the language, the keys, the icons, the view cube and the mouse, among its files.
 pub const KEPT: &str = "settings:";
 
 pub fn keep() {
     if crate::platform::WEB {
         let p = crate::prefs::get();
-        let text = serde_json::json!({ "language": ALL[p.language as usize].1, "keys": crate::shortcuts::text(), "icon_size": p.icon_size, "icon_text": p.icon_text }).to_string();
+        let text = serde_json::json!({ "language": ALL[p.language as usize].1, "keys": crate::shortcuts::text(), "icon_size": p.icon_size, "icon_text": p.icon_text, "view_cube": p.view_cube, "middle_turns": p.middle_turns }).to_string();
         crate::platform::with_host(|h| {
             (h.files_put)(KEPT, &text, Box::new(|r| {
                 if let Err(e) = r {
@@ -325,6 +325,8 @@ pub fn load_from_browser() {
             if let Some(s) = v["icon_size"].as_u64() {
                 p.icon_size = s.min(255) as u8;
             }
+            p.view_cube = v["view_cube"].as_bool().unwrap_or(p.view_cube);
+            p.middle_turns = v["middle_turns"].as_bool().unwrap_or(p.middle_turns);
             p.icon_text = v["icon_text"].as_bool().unwrap_or(p.icon_text);
             let _ = crate::prefs::set(p);
             crate::shortcuts::take_text(v["keys"].as_str().unwrap_or_default());

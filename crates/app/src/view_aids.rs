@@ -1,6 +1,6 @@
 //! Aids in the 3D view that are off unless asked for (System Options >
-//! Display): a grid on the Top Plane, or on the plane one sketches on, and a view cube with the
-//! triad's axes, whose faces turn the view to them.
+//! Display): a grid on the Top Plane, or on the plane one sketches on, and the view
+//! cube of the NCcreate products, whose faces turn the view to them.
 
 use bevy::gizmos::config::GizmoConfigGroup;
 use bevy::prelude::*;
@@ -213,55 +213,36 @@ pub const FACES: [(Vec3, Vec3, &str, StdView); 6] = [
     (Vec3::NEG_Y, Vec3::X, "BOTTOM", StdView::Bottom),
 ];
 
-/// The view cube in the lower left of the viewport, with the axes of the
-/// reference triad along its edges from its back left bottom corner, turned
-/// as the model is. A click on a face looks at it.
+/// Half an edge of the view cube, and how far the eye is from its middle.
+const HALF: f32 = 26.0;
+const EYE: f32 = 400.0;
+/// Its place: a square of this size, and "Iso" below it.
+const STAGE: f32 = 84.0;
+
+/// The view cube of the NCcreate products, in the upper right of the
+/// viewport, turned as the model is. A click on a face looks at it.
 pub fn view_cube(ctx: &egui::Context, vp: egui::Rect, vi: &ViewInfo, cad: &mut Cad) {
-    if !crate::prefs::get().view_cube || vp.width() < 260.0 || vp.height() < 220.0 {
+    if !crate::prefs::get().view_cube || cad.in_drawing || cad.home || vp.width() < 360.0 || vp.height() < 260.0 {
         return;
     }
-    let size = 27.0;
-    let c = pos2(vp.left() + 82.0, vp.bottom() - 82.0);
-    let area = egui::Rect::from_center_size(c, egui::Vec2::splat(size * 6.0));
-    egui::Area::new(egui::Id::new("view_cube")).fixed_pos(area.min).order(egui::Order::Middle).show(ctx, |ui| {
+    // Below OK and Cancel, and below Exit Isolate where it is.
+    let top = vp.top() + if cad.is_isolated() { 78.0 } else { 44.0 };
+    let area = egui::Rect::from_min_size(pos2(vp.right() - 14.0 - STAGE, top), vec2(STAGE, STAGE + 28.0));
+    egui::Area::new(egui::Id::new("view_cube")).fixed_pos(area.min).order(egui::Order::Background).show(ctx, |ui| {
         let (rect, resp) = ui.allocate_exact_size(area.size(), egui::Sense::click());
-        let p = ui.painter_at(rect);
+        // (A corner turned outward reaches a little out of the stage.)
+        let p = ui.painter().with_clip_rect(rect.expand(8.0));
+        let c = pos2(area.center().x, area.top() + STAGE / 2.0);
         let inv = vi.rot.inverse();
         let to_screen = |w: Vec3| {
-            let v = inv * w;
-            c + vec2(v.x, -v.y) * size
+            let v = inv * w * HALF;
+            c + vec2(v.x, -v.y) * (EYE / (EYE - v.z))
         };
-        // The axes, red X, green Y, blue Z as on the triad, from the back
-        // left bottom corner of the cube along its edges and out past it.
-        // Where an edge is hidden, or the part past the cube goes away, it is
-        // drawn first, and the cube covers it where it is in front.
-        let axes = [(Vec3::X, Color32::from_rgb(220, 40, 40), "X"), (Vec3::Y, Color32::from_rgb(40, 170, 40), "Y"), (Vec3::Z, Color32::from_rgb(40, 80, 230), "Z")];
-        let corner = Vec3::splat(-1.0);
-        let seen = |n: Vec3| (inv * n).z > 0.02;
-        let axis = |a: Vec3, col: Color32, l: &str, edge: bool, out: bool| {
-            // Seen end on it is only a dot, and would cover a label.
-            if (inv * a).truncate().length() < 0.25 {
-                return;
-            }
-            let (o, end, tip) = (to_screen(corner), to_screen(corner + a * 2.0), to_screen(corner + a * 3.0));
-            if edge {
-                p.line_segment([o, end], Stroke::new(2.0, col));
-            }
-            if out {
-                p.line_segment([end, tip], Stroke::new(2.0, col));
-                p.text(tip + (tip - o).normalized() * 7.0, egui::Align2::CENTER_CENTER, l, FontId::proportional(11.0), col);
-            }
-        };
-        // The faces beside each axis's edge: the other two at the corner.
-        let edge_seen = |a: Vec3| [Vec3::X, Vec3::Y, Vec3::Z].into_iter().filter(|b| *b != a).any(|b| seen(-b));
-        for (a, col, l) in axes {
-            axis(a, col, l, !edge_seen(a), (inv * a).z < 0.0);
-        }
         let hover = resp.hover_pos();
         let mut hit = None;
-        for (n, u, label, view) in FACES {
-            let facing = (inv * n).z;
-            if facing <= 0.02 {
+        for (n, u, _, view) in FACES {
+            // Is the eye in front of this face?
+            if (inv * n).z * EYE <= HALF {
                 continue;
             }
             let up = n.cross(u);
@@ -270,23 +251,25 @@ pub fn view_cube(ctx: &egui::Context, vp: egui::Rect, vi: &ViewInfo, cad: &mut C
             if over {
                 hit = Some(view);
             }
-            let fill = if over { Color32::from_rgb(153, 201, 239) } else { Color32::from_rgb(236, 238, 242) };
-            p.add(egui::Shape::convex_polygon(corners.to_vec(), fill, Stroke::new(1.0, Color32::from_rgb(120, 126, 138))));
-            // The label lies on its face, turned with it; seen from the
-            // side it is too thin to read, and left out.
-            if facing > 0.3 {
-                let along = to_screen(n + u) - to_screen(n);
-                let angle = along.y.atan2(along.x);
-                let font = FontId::proportional((9.5 * facing.sqrt()).max(7.0));
-                let galley = p.layout_no_wrap(label.to_string(), font, Color32::from_rgb(20, 24, 30));
-                let half = galley.size() / 2.0;
-                let at = to_screen(n) - egui::emath::Rot2::from_angle(angle) * half;
-                p.add(egui::epaint::TextShape::new(at, galley, Color32::from_rgb(20, 24, 30)).with_angle(angle));
-            }
+            let (fill, ink) = match (over, view) {
+                (true, _) => (Color32::from_rgb(56, 172, 237), Color32::WHITE),
+                (_, StdView::Top) => (Color32::from_rgb(224, 231, 255), Color32::from_rgb(30, 41, 59)),
+                _ => (Color32::from_rgb(241, 245, 249), Color32::from_rgb(30, 41, 59)),
+            };
+            p.add(egui::Shape::convex_polygon(corners.to_vec(), fill, Stroke::new(1.0, Color32::from_rgb(138, 148, 163))));
+            // The name lies on the face.
+            let galley = p.layout_no_wrap(view.label().to_string(), FontId::proportional(12.0), ink);
+            let half = galley.size() / 2.0;
+            let k = (0.92 / HALF).min(0.85 / half.x);
+            p.add(flat_text(ui, &galley, |q| to_screen(n + u * ((q.x - half.x) * k) - up * ((q.y - half.y) * k))));
         }
-        // Edges in sight, and the parts past the cube coming nearer.
-        for (a, col, l) in axes {
-            axis(a, col, l, edge_seen(a), (inv * a).z >= 0.0);
+        let iso = egui::Rect::from_center_size(pos2(c.x, area.top() + STAGE + 15.0), vec2(44.0, 20.0));
+        let over = hover.is_some_and(|h| iso.contains(h));
+        let (fill, ink) = if over { (Color32::from_rgb(27, 139, 203), Color32::WHITE) } else { (Color32::from_rgb(250, 251, 252), Color32::from_rgb(51, 65, 85)) };
+        p.rect(iso, 8.0, fill, Stroke::new(1.0, Color32::from_rgb(181, 187, 196)), egui::StrokeKind::Inside);
+        p.text(iso.center(), egui::Align2::CENTER_CENTER, "Iso", FontId::proportional(11.0), ink);
+        if over {
+            hit = Some(StdView::Isometric);
         }
         if let Some(v) = hit {
             resp.clone().on_hover_text(format!("{} view", v.label()));
@@ -295,6 +278,19 @@ pub fn view_cube(ctx: &egui::Context, vp: egui::Rect, vi: &ViewInfo, cad: &mut C
             }
         }
     });
+}
+
+/// Text with each of its corners put elsewhere, as onto a surface.
+fn flat_text(ui: &egui::Ui, galley: &egui::Galley, put: impl Fn(egui::Vec2) -> Pos2) -> egui::Shape {
+    let size = ui.fonts(|f| f.font_image_size());
+    let mut out = egui::Mesh::default();
+    for row in &galley.rows {
+        let first = out.vertices.len() as u32;
+        let m = &row.visuals.mesh;
+        out.indices.extend(m.indices.iter().map(|i| first + i));
+        out.vertices.extend(m.vertices.iter().map(|v| egui::epaint::Vertex { pos: put(v.pos.to_vec2() + row.pos.to_vec2()), uv: pos2(v.uv.x / size[0] as f32, v.uv.y / size[1] as f32), color: v.color }));
+    }
+    egui::Shape::mesh(out)
 }
 
 /// Is the point inside the convex polygon, whichever way round it goes?

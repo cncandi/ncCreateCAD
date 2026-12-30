@@ -2750,7 +2750,7 @@ What computes the solids. mendy-brep is our own kernel, still being worked on: i
 File > Open reads ncCreateCAD documents, STEP, BREP, STL, OBJ, 3MF and DXF, and DWG where a converter is installed.	Datei > Öffnen liest ncCreateCAD-Dokumente, STEP, BREP, STL, OBJ, 3MF und DXF sowie DWG, wenn ein Konverter installiert ist.
 Settings are kept in {}	Die Einstellungen liegen in {}
 A grid under the model, with the axes in their colors; while a sketch is open it lies on the plane of the sketch	Ein Raster unter dem Modell mit farbigen Achsen; bei geöffneter Skizze liegt es auf der Skizzenebene
-A cube with the axes in the lower left of the view, in place of the triad; click a face to look at it	Ein Würfel mit den Achsen unten links in der Ansicht anstelle der Triade; eine Seite anklicken, um darauf zu blicken
+The cube of NCcreate in the upper right of the view; click a face to look at it	Der NCcreate-Würfel oben rechts in der Ansicht; eine Seite anklicken, um darauf zu blicken
 What the section plane takes off is still seen, faintly	Was die Schnittebene entfernt, bleibt schwach sichtbar
 0 switches views at once.	0 wechselt die Ansicht sofort.
 Create dimension only when value is entered	Bemaßung nur erstellen, wenn ein Wert eingegeben wird
@@ -4984,3 +4984,8 @@ Largest	Maximal
 Show Text Below Icons	Text unter Symbolen anzeigen
 Without it, the name of a command is seen when the pointer rests on its icon	Ohne Text erscheint der Name des Befehls, wenn der Mauszeiger auf dem Symbol steht
 A right-click on the CommandManager changes both as well.	Beides lässt sich auch mit einem Rechtsklick auf die Befehlsleiste ändern.
+ncCreateCAD — right-drag to rotate, middle-drag to pan, wheel to zoom.	ncCreateCAD — rechte Maustaste ziehen: drehen, mittlere Maustaste ziehen: verschieben, Mausrad: zoomen.
+Drag components to move them, with Alt and the right button to rotate them, with Ctrl to copy them.	Komponenten ziehen, um sie zu verschieben, mit Alt und rechter Maustaste, um sie zu drehen, mit Strg, um sie zu kopieren.
+Right drag	Rechte Maustaste ziehen
+Right button rotates, middle button pans (NCcreate)	Rechte Maustaste dreht, mittlere verschiebt (NCcreate)
+Middle button rotates, Ctrl + middle button pans	Mittlere Maustaste dreht, Strg + mittlere verschiebt

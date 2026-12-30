@@ -276,19 +276,19 @@ pub fn navigate(
         None => middle,
     };
     let mid = buttons.pressed(MouseButton::Middle) && (layout.mid_drag_started_in_vp || over_vp);
-    if mid && delta != Vec2::ZERO {
+    if (mid || cad.right_drag) && delta != Vec2::ZERO {
         cam.anim = None;
-        if ctrl {
+        if !cad.right_drag && (ctrl || !shift && !alt && crate::mouse::right_turns()) {
             // Pan
             let right = cam.rot * Vec3::X;
             let up = cam.rot * Vec3::Y;
             let s = cam.scale;
             cam.target -= right * delta.x * s - up * delta.y * s;
-        } else if shift {
+        } else if shift && !cad.right_drag {
             // Zoom: drag down = zoom in? SolidWorks: drag up zooms in.
             let f = (1.0 + delta.y * 0.005).clamp(0.5, 2.0);
             cam.scale = (cam.scale * f).clamp(NEAREST, FARTHEST);
-        } else if alt {
+        } else if alt && !cad.right_drag {
             // Roll about the view direction.
             let r = Quat::from_axis_angle(cam.forward(), delta.x * 0.005);
             cam.rot = (r * cam.rot).normalize();

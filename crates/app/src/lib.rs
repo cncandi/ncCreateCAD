@@ -22,6 +22,7 @@ mod extra_ui;
 mod field_eq;
 mod hardware;
 mod search;
+mod mouse;
 mod toolbars;
 mod topbar;
 mod font_pick;
@@ -138,7 +139,7 @@ pub fn run() {
         .init_resource::<sketch_mode::DimLabels>()
         .init_resource::<sketch_mode::ClickTimer>()
         .add_systems(First, units::sync)
-        .add_systems(PreUpdate, part_mode::keypad.after(bevy::input::InputSystems))
+        .add_systems(PreUpdate, (part_mode::keypad, mouse::right_button).after(bevy::input::InputSystems))
         .add_systems(PreUpdate, screen_keys::catch.after(bevy_egui::EguiPreUpdateSet::ProcessInput).before(bevy_egui::EguiPreUpdateSet::BeginPass))
         .add_plugins(looks::plugin)
         .init_resource::<perf::Motion>()

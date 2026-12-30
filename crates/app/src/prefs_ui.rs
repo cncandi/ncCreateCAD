@@ -260,7 +260,7 @@ pub fn finish(cad: &mut Cad, d: &Draft) {
         cad.set_status(format!("The options could not be saved: {e}"));
     }
     let (p, b) = (&d.p, &d.before);
-    if (p.language, p.icon_size, p.icon_text) != (b.language, b.icon_size, b.icon_text) {
+    if (p.language, p.icon_size, p.icon_text, p.view_cube, p.middle_turns) != (b.language, b.icon_size, b.icon_text, b.view_cube, b.middle_turns) {
         crate::lang::keep();
     }
     // For what is open, too; but only what was changed here.
@@ -306,7 +306,7 @@ fn reset(d: &mut Draft) {
             (p.profile, p.max_fps, p.light_moving, p.cache) = (n.profile, n.max_fps, n.light_moving, n.cache);
         }
         Page::Colors => (p.back, p.top, p.bottom, p.edge, p.select, p.hover, p.under, p.fully, p.over, p.dims, p.part) = (n.back, n.top, n.bottom, n.edge, n.select, n.hover, n.under, n.fully, n.over, n.dims, n.part),
-        Page::View => (p.reverse_wheel, p.zoom_to_cursor, p.zoom_speed, p.rotate_speed, p.transition) = (n.reverse_wheel, n.zoom_to_cursor, n.zoom_speed, n.rotate_speed, n.transition),
+        Page::View => (p.middle_turns, p.reverse_wheel, p.zoom_to_cursor, p.zoom_speed, p.rotate_speed, p.transition) = (n.middle_turns, n.reverse_wheel, n.zoom_to_cursor, n.zoom_speed, n.rotate_speed, n.transition),
         Page::Sketch => (p.auto_relations, p.snap, p.normal_to, p.input_value, p.numeric_input, p.numeric_dims) = (n.auto_relations, n.snap, n.normal_to, n.input_value, n.numeric_input, n.numeric_dims),
         Page::Drawings => (p.third_angle, p.paper, p.text) = (n.third_angle, n.paper, n.text),
         Page::NewDocuments => p.units = n.units,
@@ -540,7 +540,7 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
             ui.checkbox(&mut p.origin, "Origin");
             ui.checkbox(&mut p.triad, "Reference triad");
             ui.checkbox(&mut p.floor_grid, "Floor grid").on_hover_text("A grid under the model, with the axes in their colors; while a sketch is open it lies on the plane of the sketch");
-            ui.checkbox(&mut p.view_cube, "View cube").on_hover_text("A cube with the axes in the lower left of the view, in place of the triad; click a face to look at it");
+            ui.checkbox(&mut p.view_cube, "View cube").on_hover_text("The cube of NCcreate in the upper right of the view; click a face to look at it");
             ui.checkbox(&mut p.view_selector, "View Selector").on_hover_text("A large glass cube around the model while the Orientation window is open (Space); Ctrl+Space shows it alone; hold Alt for its back");
             head(ui, "Section View");
             ui.checkbox(&mut p.section_rest, "Show the part cut away").on_hover_text("What the section plane takes off is still seen, faintly");
@@ -611,6 +611,8 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
         }
         Page::View => {
             head(ui, "Mouse");
+            ui.radio_value(&mut p.middle_turns, false, "Right button rotates, middle button pans (NCcreate)");
+            ui.radio_value(&mut p.middle_turns, true, "Middle button rotates, Ctrl + middle button pans");
             ui.checkbox(&mut p.reverse_wheel, "Reverse direction of mouse wheel zoom");
             ui.checkbox(&mut p.zoom_to_cursor, "Zoom about the cursor");
             slider(ui, "Zoom speed", &mut p.zoom_speed, 0.2..=4.0);

@@ -620,6 +620,8 @@ pub struct Cad {
     pub cm_tab: CmTab,
     pub last_command: Option<CadCmd>,
     pub reverse_wheel: bool,
+    /// The right button turns the view (see `mouse`).
+    pub right_drag: bool,
     pub shortcut_bar: Option<Vec2>,
     pub orientation_popup: bool,
     /// The View Selector without the Orientation window (Ctrl+Space).
@@ -928,6 +930,7 @@ impl Default for Cad {
             saved_doc: None,
             status: String::new(),
             display: crate::prefs::get().display(),
+            right_drag: false,
             perspective: crate::prefs::get().perspective,
             home: true,
             compact_tree: false,

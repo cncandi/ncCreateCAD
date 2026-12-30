@@ -47,7 +47,13 @@ pub struct Prefs {
     /// Section View: the faces of the cut are hatched.
     pub section_hatch: bool,
     /// A cube in the corner that shows and turns the view.
+    /// (Under a name of its own in the file: it was off in those written
+    /// before it was the cube of NCcreate.)
+    #[serde(rename = "nccreate_cube")]
     pub view_cube: bool,
+    /// The middle button turns the view and pans with Ctrl; otherwise the
+    /// right one turns it and the middle one pans, as in NCcreate.
+    pub middle_turns: bool,
     /// The Orientation window comes with the View Selector.
     pub view_selector: bool,
     pub antialias: bool,
@@ -135,7 +141,8 @@ pub const DEFAULT: Prefs = Prefs {
     floor_grid: false,
     section_rest: true,
     section_hatch: true,
-    view_cube: false,
+    view_cube: true,
+    middle_turns: false,
     view_selector: true,
     antialias: true,
     edge_width: 1.4,

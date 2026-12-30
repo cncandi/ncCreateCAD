@@ -82,8 +82,8 @@ pub fn shortcuts(ctx: &egui::Context, cad: &mut Cad) {
     egui::Window::new("Keyboard Shortcuts").default_pos(egui::pos2(300.0, 210.0)).open(&mut open).resizable(false).show(ctx, |ui| {
         egui::Grid::new("keys").striped(true).show(ui, |ui| {
             for (k, d) in [
-                ("Middle drag", "Rotate"),
-                ("Ctrl + middle drag", "Pan"),
+                (if crate::mouse::right_turns() { "Right drag" } else { "Middle drag" }, "Rotate"),
+                (if crate::mouse::right_turns() { "Middle drag" } else { "Ctrl + middle drag" }, "Pan"),
                 ("Shift + middle drag / wheel", "Zoom"),
                 ("Alt + middle drag", "Roll"),
                 ("Arrows / Shift+Arrows", "Rotate 15° / 90°"),
