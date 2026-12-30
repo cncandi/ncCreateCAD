@@ -30,5 +30,23 @@ pub mod text;
 pub mod units;
 pub mod weld;
 
+/// Puts what a document keeps (names of features, the title block) in the
+/// language of the interface. Set by the program; without it, English.
+pub static SAY: std::sync::OnceLock<fn(&str) -> Option<String>> = std::sync::OnceLock::new();
+
+pub fn say(text: &str) -> String {
+    SAY.get().and_then(|f| f(text)).unwrap_or_else(|| text.into())
+}
+
+/// Of the words in capitals on a sheet: "SCALE" there is not the command.
+pub fn on_sheet(text: &str) -> String {
+    SAY.get().and_then(|f| f(&format!("{text} [sheet]"))).unwrap_or_else(|| text.into())
+}
+
+/// "Sketch1", in that language.
+pub fn numbered(base: &str, n: impl std::fmt::Display) -> String {
+    format!("{}{n}", say(base))
+}
+
 pub use document::*;
 pub use glam::{DMat3, DQuat, DVec2, DVec3};

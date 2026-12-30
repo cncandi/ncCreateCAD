@@ -82,7 +82,7 @@ await send("Page.navigate", { url: "http://localhost:8000/" });
 let result = null;
 for (let i = 0; i < 300 && !result; i++) {
   await sleep(1000);
-  const state = await evaluate(`(() => { const l = document.getElementById("loading"); if (!l) return document.readyState === "complete" ? "FAILED" : null; if (l.textContent.includes("stopped")) return "FAILED"; return getComputedStyle(l).display === "none" ? "PASSED" : null; })()`);
+  const state = await evaluate(`(() => { const l = document.getElementById("loading"); if (!l) return document.readyState === "complete" ? "FAILED" : null; if (/stopped|angehalten/.test(l.textContent)) return "FAILED"; return getComputedStyle(l).display === "none" ? "PASSED" : null; })()`);
   if (state) result = state;
 }
 await sleep(8000);

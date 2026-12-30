@@ -615,8 +615,8 @@ impl Default for Title {
             date: String::new(),
             material: String::new(),
             finish: String::new(),
-            tolerances: "LINEAR: ±0.1\nANGULAR: ±1°".into(),
-            notes: "UNLESS OTHERWISE SPECIFIED:\nDIMENSIONS ARE IN MILLIMETERS\nDO NOT SCALE DRAWING".into(),
+            tolerances: crate::say("LINEAR: ±0.1\nANGULAR: ±1°"),
+            notes: crate::say("UNLESS OTHERWISE SPECIFIED:\nDIMENSIONS ARE IN MILLIMETERS\nDO NOT SCALE DRAWING"),
             shown: true,
             zones: true,
             border: true,
@@ -718,7 +718,7 @@ impl Sheet {
             out.push((at(x, y + size / 2.0), Kind::Note { text, size, to: None, look: Look { align, width: width * k, spacing } }));
         };
         for (x, y, t) in [(53.0, 45.2, "DRAWN"), (53.0, 37.2, "CHECKED"), (53.0, 29.2, "APPROVED"), (53.0, 21.2, "DATE"), (53.0, 13.2, "MATERIAL"), (53.0, 5.2, "FINISH"), (105.0, 31.0, "TITLE"), (105.0, 15.2, "DWG NO."), (156.0, 15.2, "SIZE"), (167.0, 15.2, "REV")] {
-            text(x, y, 1.5, t.into(), 0.0, 0.0, 0.0);
+            text(x, y, 1.5, crate::on_sheet(t), 0.0, 0.0, 0.0);
         }
         for (x, y, size, align, width, name) in [
             (54.0, 41.5, 2.2, 0.0, 49.0, "DrawnBy"),
@@ -736,9 +736,9 @@ impl Sheet {
             text(x, y, size, prop(name), align, width, 0.0);
         }
         text(1.5, 44.0, 1.7, format!("{}\n{}", prop("Notes"), prop("Tolerances")), 0.0, 49.5, 4.2 / 1.7);
-        text(105.0, 2.5, 2.0, format!("SCALE {}", prop("SW-Sheet Scale")), 0.0, 22.0, 0.0);
-        text(128.0, 2.5, 2.0, format!("MASS {}", prop("SW-Mass")), 0.0, 29.0, 0.0);
-        text(158.0, 2.5, 2.0, format!("SHEET {} OF {}", prop("SW-Current Sheet"), prop("SW-Total Sheets")), 0.0, 21.0, 0.0);
+        text(105.0, 2.5, 2.0, format!("{} {}", crate::on_sheet("SCALE"), prop("SW-Sheet Scale")), 0.0, 22.0, 0.0);
+        text(128.0, 2.5, 2.0, format!("{} {}", crate::on_sheet("MASS"), prop("SW-Mass")), 0.0, 29.0, 0.0);
+        text(158.0, 2.5, 2.0, crate::on_sheet("SHEET <1> OF <2>").replace("<1>", &prop("SW-Current Sheet")).replace("<2>", &prop("SW-Total Sheets")), 0.0, 21.0, 0.0);
         out.push((at(109.0, h + 6.0), Kind::Projection));
         out
     }
@@ -933,7 +933,7 @@ struct Saved {
 
 impl Drawing {
     pub fn new(name: &str) -> Drawing {
-        Drawing { name: name.into(), sheets: vec![Sheet::new("Sheet1")], active: 0, next_id: 1, decimals: 2, text: 3.0, part_path: None, models: vec![] }
+        Drawing { name: name.into(), sheets: vec![Sheet::new(&crate::numbered("Sheet", 1))], active: 0, next_id: 1, decimals: 2, text: 3.0, part_path: None, models: vec![] }
     }
 
     pub fn sheet(&self) -> &Sheet {
@@ -955,9 +955,9 @@ impl Drawing {
         let id = self.new_id();
         let n = 1 + self.sheets.iter().map(|s| s.views.len()).sum::<usize>();
         let name = match &kind {
-            ViewKind::Section { label, .. } => format!("Section View {label}-{label}"),
-            ViewKind::Detail { label, .. } => format!("Detail View {label}"),
-            _ => format!("Drawing View{n}"),
+            ViewKind::Section { label, .. } => format!("{} {label}-{label}", crate::say("Section View")),
+            ViewKind::Detail { label, .. } => format!("{} {label}", crate::say("Detail View")),
+            _ => crate::numbered("Drawing View", n),
         };
         let style = parent.and_then(|p| self.sheet().view(p)).map_or(Display::HiddenRemoved, |p| p.style);
         // Views made from another show the same model.
@@ -1004,7 +1004,7 @@ impl Drawing {
         let mut f: Saved = serde_json::from_str(s).map_err(|e| e.to_string())?;
         let models: Vec<(u32, Document)> = f.drawing.models.iter().zip(std::mem::take(&mut f.models)).filter_map(|(m, d)| Some((m.id, Document::from_json(&d.to_json()).ok()?))).collect();
         if f.drawing.sheets.is_empty() {
-            f.drawing.sheets.push(Sheet::new("Sheet1"));
+            f.drawing.sheets.push(Sheet::new(&crate::numbered("Sheet", 1)));
         }
         f.drawing.active = f.drawing.active.min(f.drawing.sheets.len() - 1);
         // Solves the sketches.

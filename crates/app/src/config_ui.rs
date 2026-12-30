@@ -88,7 +88,7 @@ fn add_config(cad: &mut Cad, name: &str) {
 
 fn next_name(cad: &Cad) -> String {
     let names = cad.doc.config_names();
-    (1..).map(|n| format!("Configuration{n}")).find(|n| !names.iter().any(|x| x.eq_ignore_ascii_case(n))).unwrap_or_default()
+    (1..).map(|n| mendy_document::numbered("Configuration", n)).find(|n| !names.iter().any(|x| x.eq_ignore_ascii_case(n))).unwrap_or_default()
 }
 
 /// The ConfigurationManager, in the left panel.

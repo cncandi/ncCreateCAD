@@ -1280,7 +1280,7 @@ fn pattern_fields(ui: &mut egui::Ui, asm: &Asm, d: &mut PatternDraft, cad: &mut 
                 if let Some(f) = &mut m.files.folder {
                     ui.text_edit_singleline(f);
                 }
-                ui.label(egui::RichText::new(format!("For example: {}.{}", m.files.name("Part1"), mendy_document::files::PART)).weak());
+                ui.label(egui::RichText::new(format!("For example: {}.{}", m.files.name(&crate::lang::first("Part")), mendy_document::files::PART)).weak());
             });
         }
     }

@@ -1,50 +1,79 @@
-//! The language of the interface.
+//! The language of the interface: German or English.
 //!
 //! The code says everything in English. Where text is laid out (`REWRITE` in
-//! `vendor/epaint`), a text that is in `assets/lang/words.txt` is shown in the
-//! language chosen; one that is not stays English. What one types is never
-//! touched, and neither are drawing sheets, which must look as they print.
+//! `vendor/epaint`), a text that is in `assets/lang/de.txt` is shown in German;
+//! one that is not stays English. What one types is never touched. What a
+//! document keeps (names of features, the title block) is said in the language
+//! of the interface when it is made (`mendy_document::say`), and then stays.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use bevy_egui::egui::{self, FontData, FontDefinitions, FontFamily, text::LayoutJob};
+use bevy_egui::egui::{self, FontFamily, text::LayoutJob};
 
-/// Their own name, and the code; as the columns of the table.
-pub const ALL: [(&str, &str); 10] = [
-    ("English", "en-US"),
-    ("Português (Brasil)", "pt-BR"),
-    ("Español", "es-ES"),
-    ("Deutsch", "de-DE"),
-    ("Français", "fr-FR"),
-    ("简体中文", "zh-CN"),
-    ("日本語", "ja-JP"),
-    ("Русский", "ru-RU"),
-    ("Italiano", "it-IT"),
-    ("한국어", "ko-KR"),
-];
-const ZH: u8 = 5;
-const JA: u8 = 6;
-const KO: u8 = 9;
+/// Their own name, and the code.
+pub const ALL: [(&str, &str); 2] = [("English", "en-US"), ("Deutsch", "de-DE")];
+pub const DE: u8 = 1;
 
-const WORDS: &str = include_str!("../assets/lang/words.txt");
+const WORDS: &str = include_str!("../assets/lang/de.txt");
+/// Longer texts are what one wrote, or read from a file.
+const LONGEST: usize = 3000;
 
 static NOW: AtomicU8 = AtomicU8::new(0);
 /// What was looked up lately, in the language in use.
 static SEEN: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
-type Table = HashMap<String, [&'static str; 10]>;
+/// A text with values in it: what stands around them.
+struct Pattern {
+    fixed: Vec<String>,
+    /// The German, and which value follows each piece but the last.
+    german: Vec<String>,
+    order: Vec<usize>,
+    letters: usize,
+}
+
+struct Table {
+    words: HashMap<String, String>,
+    /// Those that say the most first.
+    patterns: Vec<Pattern>,
+}
+
+fn rows() -> impl Iterator<Item = (String, String)> {
+    let plain = |t: &str| t.replace("\\\\", "\u{1}").replace("\\n", "\n").replace('\u{1}', "\\");
+    WORDS.lines().filter(|l| !l.starts_with('#')).filter_map(move |l| l.split_once('\t').map(|(a, b)| (plain(a), plain(b))))
+}
 
 fn table() -> &'static Table {
     static T: OnceLock<Table> = OnceLock::new();
     T.get_or_init(|| {
-        let rows = WORDS.lines().filter(|l| !l.starts_with('#') && !l.is_empty());
-        rows.filter_map(|l| {
-            let c: Vec<&str> = l.split('|').collect();
-            Some((ends(c[0]).0.to_lowercase(), <[&str; 10]>::try_from(c).ok()?.map(|w| ends(w).0)))
-        })
-        .collect()
+        let mut t = Table { words: HashMap::new(), patterns: vec![] };
+        for (en, de) in rows() {
+            if !en.contains("{}") {
+                t.words.insert(ends(&en).0.to_lowercase(), ends(&de).0.to_string());
+                continue;
+            }
+            let fixed: Vec<String> = en.split("{}").map(String::from).collect();
+            let (mut german, mut order, mut rest) = (vec![], vec![], de.as_str());
+            // "{}" in the same order, or "{1} ... {0}".
+            while let Some((i, n, long)) = rest.char_indices().find_map(|(i, _)| {
+                let r = &rest.as_bytes()[i..];
+                match r {
+                    [b'{', b'}', ..] => Some((i, order.len(), 2)),
+                    [b'{', d, b'}', ..] if d.is_ascii_digit() => Some((i, (d - b'0') as usize, 3)),
+                    _ => None,
+                }
+            }) {
+                german.push(rest[..i].to_string());
+                order.push(n);
+                rest = &rest[i + long..];
+            }
+            german.push(rest.to_string());
+            let letters = fixed.iter().flat_map(|f| f.chars()).filter(|c| c.is_alphabetic()).count();
+            t.patterns.push(Pattern { fixed, german, order, letters });
+        }
+        t.patterns.sort_by_key(|p| std::cmp::Reverse(p.letters));
+        t
     })
 }
 
@@ -56,78 +85,154 @@ fn ends(t: &str) -> (&str, &str) {
 }
 
 /// A word or a name, as it is in the table.
-fn word(t: &str, l: usize) -> Option<&'static str> {
-    table().get(&t.to_lowercase()).map(|r| r[l]).filter(|w| !w.is_empty())
+fn word(t: &str) -> Option<&'static str> {
+    table().words.get(&t.to_lowercase()).map(String::as_str)
 }
 
 /// The text in the language, or None: it stays as it is.
 pub fn translate(text: &str, l: u8) -> Option<String> {
-    if l == 0 || !text.contains(|c: char| c.is_ascii_alphabetic()) || text.len() > 400 {
+    if l != DE || text.len() > LONGEST || !text.contains(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
-    let l = l as usize;
     let body = text.trim();
     let (before, after) = text.split_once(body).unwrap_or(("", ""));
-    let done = whole(body, l).or_else(|| parts(body, l))?;
-    Some(format!("{before}{done}{after}"))
+    let done = said(body, 0);
+    // The key as it is written on a German keyboard.
+    let keys = |t: &str| t.replace("Ctrl+", "Strg+");
+    if done.is_none() && !body.contains("Ctrl+") {
+        return None;
+    }
+    Some(format!("{before}{}{after}", keys(done.as_deref().unwrap_or(body))))
 }
 
-fn whole(t: &str, l: usize) -> Option<String> {
+fn said(t: &str, deep: u8) -> Option<String> {
+    whole(t).or_else(|| filled(t, deep)).or_else(|| parts(t)).or_else(|| several(t, deep))
+}
+
+fn whole(t: &str) -> Option<String> {
     let (body, end) = ends(t);
-    let broken = body.contains('\n');
+    if let Some(w) = word(body) {
+        return Some(format!("{w}{end}"));
+    }
     // "Extruded\nBoss/Base" on the ribbon.
-    let flat = if broken { body.replace("\n/", "/").replace("/\n", "/").replace('\n', " ") } else { body.to_string() };
-    let w = word(&flat, l)?;
-    Some(if broken { format!("{}{end}", two_rows(w)) } else { format!("{w}{end}") })
+    if !body.contains('\n') || body.len() > 60 {
+        return None;
+    }
+    let w = word(&body.replace("\n/", "/").replace("/\n", "/").replace('\n', " "))?;
+    Some(format!("{}{end}", two_rows(w)))
 }
 
 /// Broken near the middle, for a button.
 fn two_rows(w: &str) -> String {
-    let n = w.chars().count();
-    let width = |s: &str| s.chars().map(|c| if c as u32 > 0x2E80 { 2 } else { 1 }).sum::<usize>();
-    if width(w) < 11 {
+    let width = |s: &str| s.chars().count();
+    if width(w) < 11 || w.contains('\n') {
         return w.to_string();
     }
-    // Japanese breaks before a word in katakana, Chinese anywhere, but
-    // after a slash if there is one.
-    let kana = |c: char| matches!(c, '\u{30A0}'..='\u{30FF}');
-    let some = w.contains(kana);
-    let wide = width(w) > n && !w.contains(' ');
-    let at = w.char_indices().filter(|&(i, c)| i > 0 && (c == ' ' || w[..i].ends_with('/') || (wide && !w.contains('/') && (!some || (kana(c) && !w[..i].ends_with(kana))))));
+    let at = w.char_indices().filter(|&(i, c)| i > 0 && (c == ' ' || w[..i].ends_with('/')));
     let best = at.min_by_key(|&(i, _)| width(&w[..i]).abs_diff(width(&w[i..])));
     best.map_or_else(|| w.to_string(), |(i, _)| format!("{}\n{}", w[..i].trim_end(), w[i..].trim_start()))
 }
 
+/// Texts with values in them: "Body 2 of 5".
+fn filled(t: &str, deep: u8) -> Option<String> {
+    table().patterns.iter().find_map(|p| {
+        let values = p.values(t)?;
+        // A few letters may stand in any name: only between numbers.
+        if p.letters < 6 && !values.iter().all(|v| v.is_empty() || v.starts_with(|c: char| c.is_ascii_digit() || c == '-') || word(ends(v).0).is_some()) {
+            return None;
+        }
+        let mut out = p.german[0].clone();
+        for (n, after) in p.order.iter().zip(&p.german[1..]) {
+            let v = values[*n];
+            let known = if deep < 3 && v.contains(|c: char| c.is_ascii_alphabetic()) { said(v.trim(), deep + 1) } else { None };
+            match known {
+                Some(w) => out += &v.replacen(v.trim(), &w, 1),
+                None => out += v,
+            }
+            out += after;
+        }
+        Some(out)
+    })
+}
+
+impl Pattern {
+    fn values<'a>(&self, t: &'a str) -> Option<Vec<&'a str>> {
+        let (first, last) = (self.fixed.first()?, self.fixed.last()?);
+        if t.len() < first.len() + last.len() {
+            return None;
+        }
+        let mut rest = t.strip_prefix(first.as_str())?.strip_suffix(last.as_str())?;
+        let mut out = vec![];
+        for f in &self.fixed[1..self.fixed.len() - 1] {
+            // Two values side by side: all of it is the first.
+            let i = if f.is_empty() { rest.len() } else { rest.find(f.as_str())? };
+            out.push(&rest[..i]);
+            rest = &rest[(i + f.len()).min(rest.len())..];
+        }
+        out.push(rest);
+        Some(out)
+    }
+}
+
 /// Texts of a known word and something more.
-fn parts(t: &str, l: usize) -> Option<String> {
+fn parts(t: &str) -> Option<String> {
     // "New (Ctrl+N)"
-    if let Some(i) = t.rfind(" (") && t.ends_with(')') && let Some(w) = whole(&t[..i], l) {
+    if let Some(i) = t.rfind(" (") && t.ends_with(')') && let Some(w) = whole(&t[..i]) {
         return Some(format!("{w}{}", &t[i..]));
     }
     // "Solid Bodies(1)"
-    if let Some(i) = t.rfind('(') && t.ends_with(')') && t[i + 1..t.len() - 1].bytes().all(|b| b.is_ascii_digit()) && let Some(w) = whole(&t[..i], l) {
+    if let Some(i) = t.rfind('(') && t.ends_with(')') && t[i + 1..t.len() - 1].bytes().all(|b| b.is_ascii_digit()) && let Some(w) = whole(&t[..i]) {
         return Some(format!("{w}{}", &t[i..]));
     }
     // "Editing Part1", in the status bar.
     if let Some(name) = t.strip_prefix("Editing ") {
-        return word("Editing", l).map(|w| format!("{w}: {name}"));
+        return word("Editing").map(|w| format!("{w}: {name}"));
     }
     // "System Options - General", "Mass: 12 g"
     for sep in [" - ", ": "] {
         if let Some((a, b)) = t.split_once(sep) {
-            let (x, y) = (whole(a, l), whole(b, l));
+            let (x, y) = (whole(a), whole(b));
             // Two words, or a label and a value; not a sentence of the program.
             if x.is_some() && (y.is_some() || sep == ": ") {
                 return Some(format!("{}{sep}{}", x.as_deref().unwrap_or(a), y.as_deref().unwrap_or(b)));
             }
         }
     }
+    // "*Front", a view of its own.
+    if let Some(w) = t.strip_prefix('*').and_then(word) {
+        return Some(format!("*{w}"));
+    }
     // "Hide Origin", "Show Floor Grid"
     let (verb, rest) = t.split_once(' ')?;
-    if matches!(verb, "Show" | "Hide") && let (Some(v), Some(w)) = (word(verb, l), word(ends(rest).0, l)) {
-        return Some(if [ZH, JA, KO].contains(&(l as u8)) && l as u8 != ZH { format!("{w} {v}") } else { format!("{v} {w}") });
+    if matches!(verb, "Show" | "Hide") && let (Some(v), Some(w)) = (word(verb), word(ends(rest).0)) {
+        return Some(format!("{w} {}", v.to_lowercase()));
     }
     None
+}
+
+/// The name of a new document: "Part1".
+pub fn first(base: &str) -> String {
+    let _ = mendy_document::SAY.set(say);
+    mendy_document::numbered(base, 1)
+}
+
+/// Lines, or sentences, that are put together where they are shown.
+fn several(t: &str, deep: u8) -> Option<String> {
+    if deep > 3 {
+        return None;
+    }
+    if t.contains('\n') {
+        let mut any = false;
+        let lines: Vec<String> = t.split('\n').map(|l| said(l.trim(), deep + 1).inspect(|_| any = true).map_or_else(|| l.to_string(), |w| l.replacen(l.trim(), &w, 1))).collect();
+        return any.then(|| lines.join("\n"));
+    }
+    // From the longest beginning that is known.
+    t.rmatch_indices(". ").find_map(|(i, _)| Some(format!("{} {}", whole(&t[..=i]).or_else(|| filled(&t[..=i], deep + 1))?, said(t[i + 2..].trim(), deep + 1)?)))
+}
+
+/// `mendy_document::say`: what a document keeps, in the language in use.
+fn say(text: &str) -> Option<String> {
+    translate(text, crate::prefs::get().language)
 }
 
 /// `REWRITE`: what is shown instead of this text.
@@ -169,41 +274,6 @@ pub fn follow() -> bool {
     }
     forget();
     true
-}
-
-/// The characters of the table's Chinese, Japanese and Korean, and with one
-/// of those chosen the computer's own font for the others (names one types).
-pub fn fonts(f: &mut FontDefinitions) {
-    let l = crate::prefs::get().language;
-    let mut order = vec![("jp", JA, &include_bytes!("../assets/lang/jp.ttf")[..]), ("sc", ZH, &include_bytes!("../assets/lang/sc.ttf")[..]), ("kr", KO, &include_bytes!("../assets/lang/kr.ttf")[..])];
-    // The same character is drawn differently in each: the chosen one's first.
-    order.sort_by_key(|x| x.1 != l);
-    let mut names: Vec<String> = vec![];
-    for (n, _, data) in order {
-        f.font_data.insert(n.into(), FontData::from_static(data).into());
-        names.push(n.into());
-    }
-    if let Some((bytes, index)) = of_the_computer(l) {
-        let mut d = FontData::from_owned(bytes);
-        d.index = index;
-        f.font_data.insert("cjk".into(), d.into());
-        names.insert(1, "cjk".into());
-    }
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
-        f.families.entry(family).or_default().extend(names.iter().cloned());
-    }
-}
-
-fn of_the_computer(l: u8) -> Option<(Vec<u8>, u32)> {
-    let noto = ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc"];
-    // (In Noto's collection: Japanese, Korean, simplified Chinese.)
-    let (windows, index) = match l {
-        ZH => ("C:\\Windows\\Fonts\\msyh.ttc", 2),
-        JA => ("C:\\Windows\\Fonts\\YuGothR.ttc", 0),
-        KO => ("C:\\Windows\\Fonts\\malgun.ttf", 1),
-        _ => return None,
-    };
-    std::fs::read(windows).ok().map(|b| (b, 0)).or_else(|| noto.iter().find_map(|p| std::fs::read(p).ok()).map(|b| (b, index)))
 }
 
 /// Tools > Language: each by its own name, for who cannot read the one shown.
@@ -259,44 +329,37 @@ mod tests {
     #[test]
     fn the_table_is_whole() {
         let mut seen = std::collections::HashSet::new();
-        for l in WORDS.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
-            let c: Vec<&str> = l.split('|').collect();
-            assert!(c.len() == 10 && c.iter().all(|w| !w.trim().is_empty() && w.trim() == *w), "{l}");
-            assert!(seen.insert(ends(c[0]).0.to_lowercase()), "twice: {l}");
+        for (en, de) in rows() {
+            assert!(!en.trim().is_empty() && !de.trim().is_empty(), "{en}|{de}");
+            assert!(seen.insert(ends(&en).0.to_lowercase()), "twice: {en}");
+            // Each value is said once.
+            let n = en.matches("{}").count();
+            let numbered = (0..n).all(|i| de.matches(&format!("{{{i}}}")).count() == 1);
+            assert!(de.matches("{}").count() == n || numbered, "{en}|{de}");
         }
-        assert!(seen.len() > 600);
-        // Each character can be drawn: the fonts have been made anew since.
-        let mut f = FontDefinitions::default();
-        fonts(&mut f);
-        let ctx = egui::Context::default();
-        ctx.set_fonts(f);
-        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
-        let id = egui::FontId::proportional(12.0);
-        for w in table().values().flatten().copied().chain(ALL.iter().map(|a| a.0)) {
-            let bad: String = w.chars().filter(|c| !ctx.fonts_mut(|f| f.has_glyph(&id, *c))).collect();
-            assert!(bad.is_empty(), "no glyph for {bad:?} in {w}");
-        }
+        assert_eq!(seen.len(), WORDS.lines().filter(|l| !l.starts_with('#')).count());
+        assert!(seen.len() > 4000);
+        assert!(table().patterns.iter().all(|p| p.order.len() + 1 == p.fixed.len()));
     }
 
     #[test]
     fn texts_are_found() {
-        let de = |t: &str| translate(t, 3);
+        let de = |t: &str| translate(t, DE);
         assert_eq!(de("Save").as_deref(), Some("Speichern"));
         assert_eq!(de("SAVE").as_deref(), Some("Speichern"));
         assert_eq!(de("Save As...").as_deref(), Some("Speichern unter..."));
         assert_eq!(de("  System Options  ").as_deref(), Some("  Systemoptionen  "));
-        assert_eq!(de("Save (Ctrl+S)").as_deref(), Some("Speichern (Ctrl+S)"));
+        assert_eq!(de("Save (Ctrl+S)").as_deref(), Some("Speichern (Strg+S)"));
         assert_eq!(de("System Options - General").as_deref(), Some("Systemoptionen - Allgemein"));
         assert_eq!(de("Solid Bodies(12)").as_deref(), Some("Volumenkörper(12)"));
-        assert_eq!(de("Editing Block").as_deref(), Some("Bearbeitung: Block"));
         assert_eq!(de("Mass: 12 g").as_deref(), Some("Masse: 12 g"));
         assert_eq!(de("Extruded\nCut").as_deref(), Some("Linear ausgetragener\nSchnitt"));
-        assert_eq!(translate("Extruded\nBoss/Base", 6).as_deref(), Some("押し出し\nボス/ベース"));
-        assert_eq!(translate("Extruded\nBoss/Base", ZH).as_deref(), Some("拉伸凸台/\n基体"));
-        assert_eq!(translate("Extruded\nCut", JA).as_deref(), Some("押し出し\nカット"));
-        assert_eq!(translate("Show Origin", JA).as_deref(), Some("原点 表示"));
-        // Names with numbers are what equations refer to; numbers stay.
-        for t in ["Sketch1", "Boss-Extrude2", "12.5 mm", "", "Something nobody translated", "D1@Sketch1"] {
+        // With values, one of them a text of its own.
+        assert_eq!(de("Body 2 of 5").as_deref(), Some("Körper 2 von 5"));
+        assert_eq!(de("The dome could not be made: The face has no size.").as_deref(), Some("Die Kuppel konnte nicht erzeugt werden: Die Fläche hat keine Größe."));
+        assert_eq!(de("The sketch is empty. Select a sketch.").as_deref(), Some("Die Skizze ist leer. Skizze auswählen."));
+        // Names stay, and so do numbers.
+        for t in ["Sketch1", "Boss-Extrude2", "12.5 mm", "", "Something nobody translated", "Cover of the box", "D1@Sketch1"] {
             assert_eq!(de(t), None, "{t}");
         }
         assert_eq!(translate("Save", 0), None);

@@ -465,7 +465,7 @@ impl Assembly {
     pub fn new_name(&mut self, base: &str) -> String {
         let n = self.counters.entry(base.to_string()).or_insert(0);
         *n += 1;
-        format!("{base}{n}")
+        crate::numbered(base, *n)
     }
 
     pub fn comp(&self, id: u32) -> Option<&Component> {

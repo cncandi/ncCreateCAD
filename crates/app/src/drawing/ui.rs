@@ -478,15 +478,16 @@ pub(super) fn picture_button(ui: &mut egui::Ui, label: &str, t: Option<Tool>, on
 }
 
 fn picture_response(ui: &mut egui::Ui, label: &str, t: Option<Tool>, on: bool, tip: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(68.0, 66.0), Sense::click());
+    // As wide as its text: German words are longer.
+    let mut job = egui::text::LayoutJob::simple(label.to_string(), FontId::proportional(10.5), Color32::from_rgb(30, 30, 30), 110.0);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let (r, resp) = ui.allocate_exact_size(vec2((galley.size().x + 8.0).max(68.0), 66.0), Sense::click());
     if on || resp.hovered() {
         let (fill, line) = if on { (Color32::from_rgb(204, 228, 247), Color32::from_rgb(120, 170, 220)) } else { (Color32::from_rgb(229, 241, 251), Color32::from_rgb(160, 200, 235)) };
         ui.painter().rect(r, 3.0, fill, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     }
     tool_picture(ui.painter(), egui::Rect::from_center_size(pos2(r.center().x, r.top() + 18.0), vec2(28.0, 28.0)), t);
-    let mut job = egui::text::LayoutJob::simple(label.to_string(), FontId::proportional(10.5), Color32::from_rgb(30, 30, 30), 72.0);
-    job.halign = egui::Align::Center;
-    let galley = ui.painter().layout_job(job);
     ui.painter().galley(pos2(r.center().x, r.top() + 34.0), galley, Color32::BLACK);
     resp.on_hover_text(tip)
 }
@@ -699,7 +700,7 @@ fn sheet_tabs(ui: &mut egui::Ui, dwg: &mut Dwg) {
 
 fn add_sheet(dwg: &mut Dwg) {
     dwg.edit_format(false);
-    let mut s = Sheet::new(&format!("Sheet{}", dwg.d.sheets.len() + 1));
+    let mut s = Sheet::new(&mendy_document::numbered("Sheet", dwg.d.sheets.len() + 1));
     let old = dwg.d.sheet();
     (s.paper, s.scale, s.third_angle, s.title, s.format) = (old.paper, old.scale, old.third_angle, old.title.clone(), old.format.clone());
     dwg.d.sheets.push(s);
@@ -1067,7 +1068,7 @@ fn sheet_properties(ui: &mut egui::Ui, dwg: &mut Dwg) {
         if paper != s.paper {
             s.refit(|s| s.paper = paper);
         }
-        ui.label("Scale");
+        ui.label("Sheet Scale");
         pick(ui, "sheet_scale", &mut s.scale, &scales());
         ui.horizontal(|ui| {
             ui.add(egui::DragValue::new(&mut s.scale.0).update_while_editing(false).range(0.01..=1000.0).speed(0.1));
@@ -1167,7 +1168,7 @@ fn view_properties(ui: &mut egui::Ui, dwg: &mut Dwg, id: u32) {
             ui.radio_value(&mut w.tangent, t, t.label());
         }
     });
-    group_opt(ui, "Scale", |ui| {
+    group_opt(ui, "View Scale", |ui| {
         let mut own = w.scale.is_some();
         ui.checkbox(&mut own, "Use custom scale");
         if own {

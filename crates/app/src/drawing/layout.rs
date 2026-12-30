@@ -129,7 +129,22 @@ pub fn fmt(x: f64, decimals: u32) -> String {
 
 /// The standard note names the units of the part, whatever they are by now.
 fn unit_note(s: &str) -> String {
-    s.replace("DIMENSIONS ARE IN MILLIMETERS", &format!("DIMENSIONS ARE IN {}", crate::units::now().length.name().to_uppercase()))
+    let unit = crate::units::now().length.name().to_uppercase();
+    // (The note was written in the language of its time.)
+    let german = match unit.as_str() {
+        "MILLIMETERS" => "MILLIMETERN",
+        "CENTIMETERS" => "ZENTIMETERN",
+        "METERS" => "METERN",
+        "INCHES" => "ZOLL",
+        "FEET" => "FUSS",
+        other => other,
+    };
+    s.replace("DIMENSIONS ARE IN MILLIMETERS", &format!("DIMENSIONS ARE IN {unit}")).replace("BEMASSUNGEN IN MILLIMETERN", &format!("BEMASSUNGEN IN {german}"))
+}
+
+/// The words of a hole's callout, in the language of the interface.
+fn callout(t: String) -> String {
+    ["THRU", "DEPTH", "C'BORE", "CSK", "SPACING"].iter().fold(t, |t, w| if t.contains(w) { t.replace(w, &mendy_document::on_sheet(w)) } else { t })
 }
 
 /// A length, in the units of the part.
@@ -329,7 +344,7 @@ pub fn property(s: &Source, sheet: &Sheet, name: &str) -> Option<String> {
         "SW-Total Sheets" => s.d.sheets.len().to_string(),
         "SW-File Name" => s.d.name.clone(),
         "SW-Model Name" => s.doc.name.clone(),
-        "SW-Projection" => if sheet.third_angle { "THIRD ANGLE" } else { "FIRST ANGLE" }.into(),
+        "SW-Projection" => mendy_document::on_sheet(if sheet.third_angle { "THIRD ANGLE" } else { "FIRST ANGLE" }),
         "SW-Units" => crate::units::now().length.name().to_uppercase(),
         "SW-Configuration Name" => s.doc.config_name().to_string(),
         // The part's own custom properties ($PRP:"Vendor").
@@ -454,8 +469,8 @@ fn view(s: &Source, sheet: &Sheet, w: &View, shown: &Shown, out: &mut Laid) {
     let (a, b) = bounds(sheet, w, shown);
     let th = s.d.text * 1.2;
     let title = match &w.kind {
-        ViewKind::Section { label, .. } => Some(format!("SECTION {label}-{label}")),
-        ViewKind::Detail { label, .. } => Some(format!("DETAIL {label}")),
+        ViewKind::Section { label, .. } => Some(format!("{} {label}-{label}", mendy_document::on_sheet("SECTION"))),
+        ViewKind::Detail { label, .. } => Some(format!("{} {label}", mendy_document::on_sheet("DETAIL"))),
         _ => None,
     };
     let mut y = a.y - th - 1.5;
@@ -464,7 +479,7 @@ fn view(s: &Source, sheet: &Sheet, w: &View, shown: &Shown, out: &mut Laid) {
         y -= th * 1.6;
     }
     if (k - sheet.ratio()).abs() > 1e-9 {
-        p.text(v((a.x + b.x) / 2.0, y), th * 0.8, &format!("SCALE {}", scale_text(k)), 0.5);
+        p.text(v((a.x + b.x) / 2.0, y), th * 0.8, &format!("{} {}", mendy_document::on_sheet("SCALE"), scale_text(k)), 0.5);
     }
     // What was made from this view.
     for c in sheet.views.iter().filter(|c| c.parent == Some(w.id)) {
@@ -745,7 +760,7 @@ pub fn item(s: &Source, sheet: &Sheet, i: &Item, out: &mut Laid) {
         }
         Kind::HoleTable { origin } => hole_table(s, sheet, i, origin, &mut p),
         Kind::CutList => {
-            let mut rows = vec![["ITEM NO.", "QTY.", "DESCRIPTION", "LENGTH"].map(String::from).to_vec()];
+            let mut rows = vec![["ITEM NO.", "QTY.", "DESCRIPTION", "LENGTH"].map(mendy_document::on_sheet).to_vec()];
             for (n, it) in crate::weld_ui::cut_list_of(s.doc, s.out).iter().enumerate() {
                 rows.push(vec![(n + 1).to_string(), it.qty().to_string(), it.description.clone(), it.length_text()]);
             }
@@ -778,7 +793,7 @@ pub fn item(s: &Source, sheet: &Sheet, i: &Item, out: &mut Laid) {
             p.grab(c - v(4.5, 3.5), c + v(16.0, 3.5));
         }
         Kind::RevisionTable => {
-            let mut rows = vec![["REV".to_string(), "DESCRIPTION".into(), "DATE".into(), "BY".into()]];
+            let mut rows = vec![["REV", "DESCRIPTION", "DATE", "BY"].map(mendy_document::on_sheet)];
             rows.extend(sheet.revisions.iter().map(|r| [r.rev.clone(), r.text.clone(), r.date.clone(), r.by.clone()]));
             table(&mut p, i.pos, th * 0.85, &rows.iter().map(|r| r.to_vec()).collect::<Vec<_>>());
         }
@@ -1225,9 +1240,9 @@ pub fn feature_dim(doc: &Document, out: &BuildOutput, f: &Feature, index: usize,
             };
             let sk = doc.sketch(*sketch)?;
             let point = sk.live_entities().find_map(|(_, e)| if let mendy_document::sketch::EntityKind::Point { p } = e.kind { Some(sk.p(p)) } else { None });
-            (point.and_then(|p| Some(out.frames.get(sketch)?.to_world(p))).or_else(|| middle(*sketch))?, text)
+            (point.and_then(|p| Some(out.frames.get(sketch)?.to_world(p))).or_else(|| middle(*sketch))?, callout(text))
         }
-        FeatureKind::LinearPattern { features, .. } => (seed(features)?, if index % 2 == 1 { format!("SPACING {t}") } else { format!("{t}X") }),
+        FeatureKind::LinearPattern { features, .. } => (seed(features)?, if index % 2 == 1 { callout(format!("SPACING {t}")) } else { format!("{t}X") }),
         FeatureKind::CircularPattern { features, .. } => (seed(features)?, if index == 1 { format!("{t}°") } else { format!("{t}X") }),
         _ => return None,
     })
@@ -1824,7 +1839,7 @@ fn hole_text(s: &Source, a: &At, to: &Anchor) -> String {
             }
         }
     }
-    t
+    callout(t)
 }
 
 /// A Hole Wizard hole's callout, from what it was made with, as SolidWorks
@@ -1858,7 +1873,7 @@ fn wizard_text(s: &Source, a: &At, center: DVec2, r: f64) -> Option<String> {
             HoleType::Countersink => t += &format!("\nCSK Ø{} X {}°", fmt_len(params.csk_diameter, dec), fmt(params.csk_angle_deg, dec)),
             HoleType::Simple => {}
         }
-        return Some(t);
+        return Some(callout(t));
     }
     None
 }
@@ -1908,7 +1923,7 @@ fn hole_table(s: &Source, sheet: &Sheet, i: &Item, origin: &Anchor, p: &mut Pen)
     let all = list.clone();
     list.retain(|c| !all.iter().any(|d| d.0.distance(c.0) < 1e-4 && d.1 < c.1 - 1e-4));
     list.sort_by(|x, y| x.1.total_cmp(&y.1).then(x.0.x.total_cmp(&y.0.x)).then(x.0.y.total_cmp(&y.0.y)));
-    let mut rows = vec![vec!["TAG".to_string(), "X LOC".into(), "Y LOC".into(), "SIZE".into()]];
+    let mut rows = vec![["TAG", "X LOC", "Y LOC", "SIZE"].map(mendy_document::on_sheet).to_vec()];
     let (mut letter, mut n, mut last) = (0u8, 0, f64::NAN);
     let th = s.d.text;
     for (c, r) in &list {
@@ -1936,7 +1951,7 @@ fn hole_table(s: &Source, sheet: &Sheet, i: &Item, origin: &Anchor, p: &mut Pen)
 /// The rows of the Bill of Materials (an assembly) or of the bodies (a part).
 pub fn body_rows(s: &Source) -> Vec<Vec<String>> {
     if !s.out.labels.is_empty() {
-        let mut rows = vec![["ITEM NO.", "PART NUMBER", "DESCRIPTION", "MATERIAL", "QTY."].map(String::from).to_vec()];
+        let mut rows = vec![["ITEM NO.", "PART NUMBER", "DESCRIPTION", "MATERIAL", "QTY."].map(mendy_document::on_sheet).to_vec()];
         for (n, (b, count)) in bodies(s).into_iter().enumerate() {
             let Some(l) = s.out.labels.get(b) else { continue };
             let (number, description, material) = bom_row(s, l);
@@ -1945,7 +1960,7 @@ pub fn body_rows(s: &Source) -> Vec<Vec<String>> {
         return rows;
     }
     {
-        let mut rows = vec![["ITEM", "NAME", "QTY", "MATERIAL", "MASS (g)"].map(String::from).to_vec()];
+        let mut rows = vec![["ITEM", "NAME", "QTY", "MATERIAL", "MASS (g)"].map(mendy_document::on_sheet).to_vec()];
         let material = s.doc.material.clone().unwrap_or_default();
         let density = mendy_document::extra::MATERIALS.iter().find(|m| m.0 == material).map_or(0.0, |m| m.1) * 1e-6;
         for (n, (b, count)) in bodies(s).into_iter().enumerate() {

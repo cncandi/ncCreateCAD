@@ -905,7 +905,7 @@ impl Default for Cad {
     fn default() -> Self {
         Cad {
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            doc: Document { units: crate::prefs::get().units, color: crate::prefs::get().part, ..Document::new("Part1") },
+            doc: Document { units: crate::prefs::get().units, color: crate::prefs::get().part, ..Document::new(&crate::lang::first("Part")) },
             out: BuildOutput::default(),
             out_version: 0,
             pick_index: Default::default(),

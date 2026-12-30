@@ -152,6 +152,7 @@ pub const COMPACT: &[&str] = &["skill", "get_state", "render_view", "mass_proper
 
 /// The modeling reference, which `guide` answered alone before there were
 /// skills. Its worked example is built by a test.
+#[cfg(test)]
 pub fn guide() -> &'static str {
     super::skills::modeling_reference()
 }

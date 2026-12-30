@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <!-- The screen keyboard of a tablet covers the page instead of shrinking it:
@@ -63,13 +63,19 @@
   <img id="model" alt="">
   <div id="words">
     <img src="./@BUILD@/splash/name.webp" alt="ncCreateCAD">
-    <div class="tag">Design freely. Build precisely.</div>
-    <div id="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-    <div id="note">Loading…</div>
+    <div class="tag" data-en="Design freely. Build precisely.">Frei entwerfen. Präzise bauen.</div>
+    <div id="bar" role="progressbar" aria-label="Laden" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div id="note" data-en="Loading…">Wird geladen…</div>
   </div>
-  <div class="small">It runs on your computer; nothing is uploaded.</div>
+  <div class="small" data-en="It runs on your computer; nothing is uploaded.">Läuft auf Ihrem Computer; es wird nichts hochgeladen.</div>
 </div>
 <script>
+  // German, or English in a browser that is not German.
+  const german = (navigator.language || "de").startsWith("de");
+  if (!german) {
+    document.documentElement.lang = "en";
+    for (const e of document.querySelectorAll("[data-en]")) e.textContent = e.dataset.en;
+  }
   // Another model each time. Asked for here, before the program itself.
   {
     const all = ["model", "rotary", "transmission", "jeepney"], img = document.getElementById("model");
@@ -143,7 +149,7 @@
       const bad = log.filter((l) => !l.startsWith("[info]") && !l.startsWith("[log] INFO") && !/not loaded|Module terminated/.test(l));
       loading.className = "";
       loading.style.cssText = "display:block;background:#ededee;overflow:auto;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:12px monospace;padding:12px;color:#222;z-index:9";
-      loading.textContent = "ncCreateCAD stopped. Please send a screenshot of this.\n\n" + bad.slice(0, 12).join("\n\n") + "\n\n" + about;
+      loading.textContent = (german ? "ncCreateCAD wurde angehalten. Bitte senden Sie einen Screenshot davon.\n\n" : "ncCreateCAD stopped. Please send a screenshot of this.\n\n") + bad.slice(0, 12).join("\n\n") + "\n\n" + about;
     }, 300);
   };
   document.getElementById("view").addEventListener("contextmenu", (e) => e.preventDefault());
@@ -157,7 +163,7 @@
   try {
     const { default: init, has_unsaved } = await import("./@BUILD@/mendy-web.js");
     // Compressed, so that no file is over the 25 MB a host may take (see pack.py).
-    if (typeof DecompressionStream === "undefined") throw new Error("This browser is too old for ncCreateCAD. Please update it (Chrome 80, Firefox 113, Safari 16.4 or newer).");
+    if (typeof DecompressionStream === "undefined") throw new Error(german ? "Dieser Browser ist zu alt für ncCreateCAD. Bitte aktualisieren (Chrome 80, Firefox 113, Safari 16.4 oder neuer)." : "This browser is too old for ncCreateCAD. Please update it (Chrome 80, Firefox 113, Safari 16.4 or newer).");
     const res = await fetch("./@BUILD@/mendy-web.wasm.gz");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const total = Number(res.headers.get("content-length")) || 0;
@@ -172,7 +178,7 @@
       progress(Math.min(1, got / (total || 23e6)) * 0.8);
     }
     const got_all = new Blob(parts);
-    note.textContent = "Starting…";
+    note.textContent = german ? "Wird gestartet…" : "Starting…";
     progress(0.97, 9);
     await new Promise((r) => setTimeout(r, 30));
     // A server may have unpacked it already.

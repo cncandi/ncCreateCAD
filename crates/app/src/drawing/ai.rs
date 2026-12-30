@@ -43,7 +43,7 @@ pub fn sheet(cad: &mut Cad, a: &Value) -> Result<Value, String> {
     with_dwg(cad, |dwg, _| {
         if a["new"] == true {
             let first = dwg.d.sheets[0].clone();
-            let name = a["name"].as_str().map(String::from).unwrap_or_else(|| format!("Sheet{}", dwg.d.sheets.len() + 1));
+            let name = a["name"].as_str().map(String::from).unwrap_or_else(|| mendy_document::numbered("Sheet", dwg.d.sheets.len() + 1));
             let mut s = Sheet::new(&name);
             s.paper = first.paper;
             s.third_angle = first.third_angle;

@@ -455,7 +455,7 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
                     }
                 });
             });
-            note(ui, "Menus, toolbars, the tree and the options. Longer explanations are still in English, and so are the names of features, which equations refer to.");
+            note(ui, "Names of features are given in this language when they are made, and then stay, since equations refer to them.");
             head(ui, "Color theme");
             let was = (p.theme, d.custom.clone());
             // Light and Dark, then the themes of plugins, by plugin.

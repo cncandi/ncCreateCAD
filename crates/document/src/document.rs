@@ -1260,7 +1260,7 @@ impl Document {
     fn make_name(&mut self, base: &str) -> String {
         let c = self.counters.entry(base.to_string()).or_insert(0);
         *c += 1;
-        format!("{base}{c}")
+        crate::numbered(base, *c)
     }
 
     /// Insert a feature at the rollback position (or the end).
@@ -1504,6 +1504,18 @@ mod delete_tests {
 
     fn extrude(sketch: FeatureId) -> FeatureKind {
         FeatureKind::Extrude { sketch, cut: false, params: ExtrudeParams::default() }
+    }
+
+    /// A part from a program that still had CAM opens, without it.
+    #[test]
+    fn what_is_not_known_is_left_out() {
+        let mut doc = Document::new("Part1");
+        doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Std(StdPlane::Front), sketch: crate::sketch::Sketch::new() });
+        let mut v: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
+        v["cam"] = serde_json::json!({ "setups": [{ "name": "Setup1" }], "tools": [] });
+        let back = Document::from_json(&v.to_string()).unwrap();
+        assert_eq!(back.features.len(), 1);
+        assert!(!back.to_json().contains("\"cam\""));
     }
 
     #[test]

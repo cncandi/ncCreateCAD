@@ -337,7 +337,7 @@ impl Study {
 
     /// Force-1, Force-2...
     pub fn fresh_name(&self, what: &What) -> String {
-        let base = what.name().split('/').next().unwrap();
+        let base = crate::say(what.name().split('/').next().unwrap());
         (1..).map(|n| format!("{base}-{n}")).find(|n| !self.items.iter().any(|i| i.name == *n)).unwrap()
     }
 }

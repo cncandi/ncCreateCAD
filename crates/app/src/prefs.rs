@@ -21,7 +21,7 @@ pub enum Back {
 #[serde(default)]
 pub struct Prefs {
     // ---- general ----
-    /// Of the interface: `lang::ALL`; 0 English.
+    /// Of the interface: `lang::ALL`; 0 English, 1 German.
     pub language: u8,
     /// Color theme: 0 Light, 1 Dark, 2 a plugin's (`theme::chosen`).
     pub theme: u8,
@@ -115,7 +115,8 @@ pub struct Prefs {
 }
 
 pub const DEFAULT: Prefs = Prefs {
-    language: 0,
+    // (The tests read what it says.)
+    language: if cfg!(test) { 0 } else { crate::lang::DE },
     theme: 0,
     tablet: 0,
     style: 0,
@@ -311,7 +312,8 @@ impl Prefs {
             f => f.clamp(15, 240),
         };
         self.theme = self.theme.min(2);
-        self.language = if (self.language as usize) < crate::lang::ALL.len() { self.language } else { 0 };
+        // 3 was German while there were ten languages.
+        self.language = if self.language == 3 { crate::lang::DE } else { self.language.min(1) };
         c(&mut self.zoom_speed, 0.2, 4.0, 1.0);
         c(&mut self.rotate_speed, 0.2, 4.0, 1.0);
         c(&mut self.transition, 0.0, 2.0, 0.35);

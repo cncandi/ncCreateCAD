@@ -2557,7 +2557,7 @@ pub fn new_assembly(cad: &mut Cad) {
 /// Without asking about what is open.
 pub fn start_new(cad: &mut Cad) {
     commands::fresh_doc(cad);
-    install(cad, Assembly { units: crate::prefs::get().units, ..Assembly::new("Assem1") }, None);
+    install(cad, Assembly { units: crate::prefs::get().units, ..Assembly::new(&crate::lang::first("Assem")) }, None);
     cad.set_status("Insert Components brings in parts.");
 }
 
@@ -2685,7 +2685,7 @@ pub fn make_from_part(cad: &mut Cad) {
     }
     let (doc, path, dirty) = (cad.doc.clone(), cad.path.clone(), cad.dirty_file);
     commands::fresh_doc(cad);
-    let mut a = Assembly::new("Assem1");
+    let mut a = Assembly::new(&crate::lang::first("Assem"));
     let part = a.add_part(doc, path.map(|p| path_text(&p)));
     if let Some(s) = a.slot_mut(part) {
         s.dirty = dirty;

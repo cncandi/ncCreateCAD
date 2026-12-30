@@ -47,7 +47,7 @@ fn to_pos(v: Vec2) -> Pos2 {
     pos2(v.x, v.y)
 }
 
-/// The fonts; again when the language changes.
+/// The fonts.
 fn set_fonts(ctx: &egui::Context) {
     // A regular-weight UI font; egui's own is a light one.
     let candidates = ["C:\\Windows\\Fonts\\segoeui.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"];
@@ -60,7 +60,6 @@ fn set_fonts(ctx: &egui::Context) {
         fonts.font_data.insert("ui".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
         fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "ui".into());
     }
-    crate::lang::fonts(&mut fonts);
     ctx.set_fonts(fonts);
 }
 
@@ -107,7 +106,7 @@ pub fn ui_system(
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     if crate::lang::follow() {
-        set_fonts(&ctx);
+        ctx.request_repaint();
     }
     let mut root = egui::Ui::new(ctx.clone(), "root".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
 
