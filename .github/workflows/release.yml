@@ -2,6 +2,7 @@ name: Release
 
 on:
   push:
+    branches: [nightbuild]  # builds the installer to try, publishes nothing
     tags: ["v*"]
   workflow_dispatch:        # para may "Run workflow" na button
 
@@ -144,7 +145,7 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*
-          retention-days: 1
+          retention-days: 14
 
   # All the files are there: the release comes out.
   release:
