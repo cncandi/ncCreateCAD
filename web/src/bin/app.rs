@@ -194,6 +194,13 @@ fn main() {
     mendy_app::run();
 }
 
+/// The page got a file from the page that opened it (see index.html): open it
+/// as File > Open does.
+#[wasm_bindgen]
+pub fn open_file(name: String, bytes: Vec<u8>) {
+    platform::open_bytes(name, bytes);
+}
+
 /// The page asks this before it closes.
 #[wasm_bindgen]
 pub fn has_unsaved() -> bool {

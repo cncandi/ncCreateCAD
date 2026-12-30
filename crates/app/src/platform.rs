@@ -229,6 +229,12 @@ pub fn open_path(path: PathBuf) {
     deliver(Opened { pick: Pick::Part, name, path: Some(path), text, bytes: None });
 }
 
+/// Opens a file that is only in memory as File > Open does.
+pub fn open_bytes(name: String, bytes: Vec<u8>) {
+    let (text, bytes) = if mendy_document::import::foreign(&name) { (Ok(String::new()), Some(bytes)) } else { (String::from_utf8(bytes).map_err(|_| "this is not a text file".to_string()), None) };
+    deliver(Opened { pick: Pick::Part, name, path: None, text, bytes });
+}
+
 /// In the browser: let the user pick a file of the computer.
 pub fn pick_from_computer(pick: Pick) {
     #[cfg(not(target_arch = "wasm32"))]
