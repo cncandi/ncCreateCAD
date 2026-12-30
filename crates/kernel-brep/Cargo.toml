@@ -1,5 +1,5 @@
 # The very source of mendy-kernel, built on our own modelling kernel instead of
-# OpenCASCADE: what Mendy CAD builds models with.
+# OpenCASCADE: what ncCreateCAD builds models with.
 [package]
 name = "mendy-kernel-brep"
 version.workspace = true

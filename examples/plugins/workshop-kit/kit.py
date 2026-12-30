@@ -1,4 +1,4 @@
-"""Workshop Kit: an example Mendy CAD plugin with every kind of part a
+"""Workshop Kit: an example ncCreateCAD plugin with every kind of part a
 plugin can have. Mendy sends one line of JSON on stdin; this answers with
 lines of JSON on stdout. See ../README.md.
 

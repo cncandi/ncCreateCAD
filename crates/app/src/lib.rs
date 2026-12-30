@@ -100,9 +100,9 @@ pub fn run() {
         .insert_resource(ClearColor(clear))
         .add_plugins(quiet(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Mendy CAD".into(),
+                title: "ncCreateCAD".into(),
                 // Ties the window to mendy-cad.desktop, hence to its icon.
-                name: Some("mendy-cad".into()),
+                name: Some("nccreatecad".into()),
                 // In the browser: the canvas to draw on, as big as the page.
                 canvas: platform::WEB.then(|| "#view".into()),
                 fit_canvas_to_parent: true,

@@ -1,8 +1,8 @@
-export const REPO = 'https://github.com/mendylivium/MendyCAD'
+export const REPO = 'https://github.com/cncandi/ncCreateCAD'
 export const LATEST = `${REPO}/releases/latest`
-export const WINDOWS = `${LATEST}/download/mendy-cad-windows-x64-setup.exe`
-export const WINDOWS_ZIP = `${LATEST}/download/mendy-cad-windows-x64.zip`
-export const LINUX = `${LATEST}/download/mendy-cad-linux-x64.tar.gz`
+export const WINDOWS = `${LATEST}/download/nccreatecad-windows-x64-setup.exe`
+export const WINDOWS_ZIP = `${LATEST}/download/nccreatecad-windows-x64.zip`
+export const LINUX = `${LATEST}/download/nccreatecad-linux-x64.tar.gz`
 // The browser version, served by functions/app.
 export const WEB_APP = '/app/'
 export const KOFI = 'https://ko-fi.com/mendyliv'
@@ -89,7 +89,7 @@ export const projects = [
     label: 'A four-cylinder jeepney diesel engine turning, its block and head see-through: pistons, crankshaft, gears and valves moving',
     shots: [
       { id: 'jeepney-drawing', alt: 'An A1 general arrangement drawing of the jeepney engine with four views, a bill of materials and balloons', title: 'Drawing', w: 1600, h: 968 },
-      { id: 'jeepney-app', alt: 'The jeepney diesel engine assembly and its feature tree in Mendy CAD', title: 'In the program', w: 1600, h: 968 },
+      { id: 'jeepney-app', alt: 'The jeepney diesel engine assembly and its feature tree in ncCreateCAD', title: 'In the program', w: 1600, h: 968 },
     ],
   },
   {
@@ -121,7 +121,7 @@ export const projects = [
     label: 'The quad drone being put together, its propellers turning, and a render of it',
     shots: [
       { id: 'drone-render', alt: 'A render of the quad drone with red propellers and blue motors', title: 'Render', w: 1600, h: 1000 },
-      { id: 'drone-app', alt: 'The quad drone assembly and its feature tree in Mendy CAD', title: 'In the program', w: 1600, h: 1000 },
+      { id: 'drone-app', alt: 'The quad drone assembly and its feature tree in ncCreateCAD', title: 'In the program', w: 1600, h: 1000 },
     ],
   },
 ]

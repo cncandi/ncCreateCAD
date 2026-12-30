@@ -183,7 +183,7 @@ fn sketch(cad: &mut Cad, name: &str, bytes: &[u8]) -> Result<String, String> {
 
 fn closed(cad: &mut Cad, name: &str, program: &str, how: &str, convert: Option<(PathBuf, &'static str)>) -> String {
     let can = if convert.is_some() { format!("\n\n{program} is installed on this computer: it can do that now.") } else { String::new() };
-    let text = format!("{name} is a file of {program}. Its format is secret, and only {program} reads it.\n\nOpen it there and save it as STEP, which Mendy CAD opens with exact geometry:\n\n        {how}\n\nThe features are not in a STEP file, only the finished body.{can}");
+    let text = format!("{name} is a file of {program}. Its format is secret, and only {program} reads it.\n\nOpen it there and save it as STEP, which ncCreateCAD opens with exact geometry:\n\n        {how}\n\nThe features are not in a STEP file, only the finished body.{can}");
     cad.notice = Some(Notice { title: "A file of another program".into(), text, convert });
     format!("{name} can only be opened by {program}. Save it there as STEP: {how}")
 }
@@ -347,7 +347,7 @@ pub fn drop_file(cad: &mut Cad, path: PathBuf) {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let own = mendy_document::files::kind(&name).is_some();
     if !own && !mendy_document::import::foreign(&name) {
-        cad.set_status(format!("{name} is not a file that Mendy CAD can open."));
+        cad.set_status(format!("{name} is not a file that ncCreateCAD can open."));
     } else if commands::confirm_discard(cad, crate::prompt::Next::Drop(path.clone())) {
         let text = if own { std::fs::read_to_string(&path).map_err(|e| e.to_string()) } else { Ok(String::new()) };
         commands::part_opened(cad, crate::platform::Opened { pick: crate::platform::Pick::Part, name, path: Some(path), text, bytes: None });

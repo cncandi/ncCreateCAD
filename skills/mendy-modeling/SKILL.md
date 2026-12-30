@@ -1,17 +1,17 @@
 ---
 name: mendy-modeling
-description: Use when building a new part in Mendy CAD (a plate, bracket, enclosure, flange, shaft, knob or any other solid) through its MCP tools such as batch, execute, box, extrude and fillet, or when a Mendy CAD session spends many tool calls or tokens.
+description: Use when building a new part in ncCreateCAD (a plate, bracket, enclosure, flange, shaft, knob or any other solid) through its MCP tools such as batch, execute, box, extrude and fillet, or when a ncCreateCAD session spends many tool calls or tokens.
 ---
 
-# Modeling a part in Mendy CAD
+# Modeling a part in ncCreateCAD
 
 Work the part out as numbers, build it in a few `batch` calls, and let each batch check itself with `expect`. A clean part takes three or four batches. The command shapes, plane axes, picking rules and traps are in `reference.md` next to this file; read it before the first build, so you do not need to explore the command list.
 
 ## Before the first call
 
-1. In Mendy CAD's chat or any MCP client, call `skill {"name": "mendy-modeling"}`: it returns this file and `reference.md`. Elsewhere, read `reference.md`.
+1. In ncCreateCAD's chat or any MCP client, call `skill {"name": "mendy-modeling"}`: it returns this file and `reference.md`. Elsewhere, read `reference.md`.
 2. Call `get_state`. If the document already has features, build into it, or ask before `new_document`: that throws away unsaved work unless the user agrees (`discard_changes`).
-3. When the user says "this", "these" or "the selected", use what they have selected. Every reply ends with `[Selected in Mendy CAD now: ...]` while something is selected, with the faces and edges in the form the tools take.
+3. When the user says "this", "these" or "the selected", use what they have selected. Every reply ends with `[Selected in ncCreateCAD now: ...]` while something is selected, with the faces and edges in the form the tools take.
 4. Write the plan down:
    - the global variables: every size the user may want to change
    - where the part sits: centred on the origin, so that mirrors and patterns can use the standard planes

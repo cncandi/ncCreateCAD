@@ -1,9 +1,9 @@
 ---
 name: mendy-cam
-description: Use when the user asks in Mendy CAD to machine a part, for CAM, toolpaths, G-code, a CNC mill, router or lathe, for speeds and feeds, for engraving or carving letters, or how long a part takes to cut. Plan it with cam, mend what cam_results finds, and write the program with cam_program.
+description: Use when the user asks in ncCreateCAD to machine a part, for CAM, toolpaths, G-code, a CNC mill, router or lathe, for speeds and feeds, for engraving or carving letters, or how long a part takes to cut. Plan it with cam, mend what cam_results finds, and write the program with cam_program.
 ---
 
-# CAM in Mendy CAD
+# CAM in ncCreateCAD
 
 **It is experimental: no part has been cut with it yet.** Say so to the user every time a program is written, and tell them to run it in the air first, well above the stock, with a hand on the stop.
 

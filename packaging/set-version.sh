@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets the version of Mendy CAD: Cargo.toml, and Cargo.lock to match (only
+# Sets the version of ncCreateCAD: Cargo.toml, and Cargo.lock to match (only
 # our own crates change there, no dependency).
 #
 #   packaging/set-version.sh 0.8.3

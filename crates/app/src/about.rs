@@ -5,8 +5,9 @@ use bevy_egui::egui::{self, Color32, RichText, vec2};
 
 use crate::state::Cad;
 
-const SITE: &str = "https://cad.mendyfi.site";
-const SOURCE: &str = "https://github.com/mendylivium/MendyCAD";
+/// What this program is made from.
+const ORIGINAL: &str = "https://github.com/mendylivium/MendyCAD";
+const SOURCE: &str = "https://github.com/cncandi/ncCreateCAD";
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 
 pub fn window(ctx: &egui::Context, cad: &mut Cad) {
@@ -21,7 +22,7 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
     #[cfg(target_arch = "wasm32")]
     let busy = false;
     let (mut close, mut keys) = (false, false);
-    crate::prompt::modal(ctx, "about", "About Mendy CAD", 420.0, |ui| {
+    crate::prompt::modal(ctx, "about", "About ncCreateCAD", 420.0, |ui| {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), egui::Sense::hover());
             if let Some(t) = crate::home::picture(ui.ctx(), "about_icon", ICON) {
@@ -30,7 +31,7 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
             ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.add_space(2.0);
-                ui.label(RichText::new("Mendy CAD").size(20.0).strong());
+                ui.label(RichText::new("ncCreateCAD").size(20.0).strong());
                 ui.label(RichText::new(format!("Version {}{}", crate::topbar::ours(), if crate::platform::WEB { ", in the browser" } else { "" })).size(13.5));
                 ui.label(RichText::new("Design freely. Build precisely.").weak());
             });
@@ -47,14 +48,14 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
         ui.separator();
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            for (text, url) in [("Website", SITE.to_string()), ("Source code", SOURCE.to_string()), ("What is new", format!("{SOURCE}/releases")), ("License", format!("{SOURCE}/blob/master/LICENSE.txt"))] {
+            for (text, url) in [("Source code", SOURCE.to_string()), ("What is new", format!("{SOURCE}/releases")), ("License", format!("{SOURCE}/blob/master/LICENSE.txt")), ("Mendy CAD", ORIGINAL.to_string())] {
                 if ui.link(text).on_hover_text(&url).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
                 ui.add_space(6.0);
             }
         });
-        ui.add(egui::Label::new(RichText::new("Copyright © mendylivium. Free software under the GNU General Public License, version 3. It comes without any warranty.").size(11.5).weak()).wrap());
+        ui.add(egui::Label::new(RichText::new("Based on Mendy CAD, copyright © mendylivium. Changed since 30 December 2026 by cncandi. Free software under the GNU General Public License, version 3. It comes without any warranty.").size(11.5).weak()).wrap());
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             keys = crate::prompt::button(ui, "Keyboard Shortcuts…", false);

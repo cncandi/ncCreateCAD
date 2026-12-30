@@ -216,7 +216,7 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut 
                     if item(ui, "Keyboard Shortcuts...") {
                         cad.shortcuts = true;
                     }
-                    if item(ui, "About Mendy CAD...") {
+                    if item(ui, "About ncCreateCAD...") {
                         cad.about = true;
                     }
                     if !platform::WEB && item(ui, "AI Skills...") {

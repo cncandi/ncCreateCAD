@@ -1,4 +1,4 @@
-# Mendy CAD website
+# ncCreateCAD website
 
 Vue, Vite, Tailwind CSS and daisyUI. A static page, without trackers.
 
@@ -18,7 +18,7 @@ Create a project from this repository, with these settings:
 | Root directory | `website` |
 | Build command | `npm run build` |
 | Build output directory | `dist` |
-| Environment variable (optional) | `SITE_URL` = the domain, if not `https://cad.mendyfi.site` |
+| Environment variable (optional) | `SITE_URL` = the domain; set it before the site goes online |
 
 The version on the page comes from `Cargo.toml` at the top of the repository.
 

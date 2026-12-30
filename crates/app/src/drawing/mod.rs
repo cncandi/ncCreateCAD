@@ -609,7 +609,7 @@ pub fn save(cad: &mut Cad, save_as: bool) {
     }
     let path = match (&dwg.path, save_as) {
         (Some(p), false) => Some(p.clone()),
-        _ => platform::save_path("Mendy CAD Drawing", EXT, &dwg.d.name),
+        _ => platform::save_path("ncCreateCAD Drawing", EXT, &dwg.d.name),
     };
     if let Some(path) = path {
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {

@@ -7,7 +7,7 @@
 //!
 //! File > Open lists the extensions; such a file is handed to the program
 //! (`"action": "import"`, `"input"`: the file), which answers with a part
-//! (`"part"`) or a file Mendy opens itself (`"files"`, the first opened).
+//! (`"part"`) or a file ncCreateCAD opens itself (`"files"`, the first opened).
 //! File > Export lists the formats; Mendy asks where, writes the model as
 //! `via` (step, the default, stl, 3mf, obj) and hands both to the program
 //! (`"action": "export"`, `"input"`: the model, `"output"`: where it goes).
@@ -72,7 +72,7 @@ pub fn check(m: &Manifest) -> Option<String> {
         }
         if f.import {
             if let Some(e) = f.exts().into_iter().find(|e| crate::platform::OPENS.contains(&e.as_str())) {
-                return Some(format!("the format {} would open .{e} files, which Mendy opens itself", f.name));
+                return Some(format!("the format {} would open .{e} files, which ncCreateCAD opens itself", f.name));
             }
         }
     }
@@ -214,7 +214,7 @@ mod tests {
         let bad = |f: serde_json::Value| check(&manifest(serde_json::json!([f]))).unwrap();
         assert!(bad(serde_json::json!({"id": "x", "name": "X", "extensions": ["x"]})).contains("neither"));
         assert!(bad(serde_json::json!({"id": "x", "name": "X", "extensions": ["x"], "export": true, "via": "dwg"})).contains("step, stl"));
-        assert!(bad(serde_json::json!({"id": "x", "name": "X", "extensions": ["stl"], "import": true})).contains("Mendy opens itself"));
+        assert!(bad(serde_json::json!({"id": "x", "name": "X", "extensions": ["stl"], "import": true})).contains("ncCreateCAD opens itself"));
         assert!(bad(serde_json::json!({"id": "x", "name": "X", "extensions": ["a/b"], "import": true})).contains("letters"));
         // Exporting a kind Mendy opens is fine: a plugin may write STL its way.
         assert_eq!(check(&manifest(serde_json::json!([{"id": "s", "name": "S", "extensions": ["stl"], "export": true}]))), None);

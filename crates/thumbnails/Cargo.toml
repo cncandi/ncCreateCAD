@@ -1,6 +1,6 @@
 [package]
 name = "mendy-thumbnails"
-description = "Pictures of Mendy CAD files in Windows Explorer (a shell extension)"
+description = "Pictures of ncCreateCAD files in Windows Explorer (a shell extension)"
 version.workspace = true
 edition.workspace = true
 

@@ -243,7 +243,7 @@ fn menu_commands(cad: &mut crate::state::Cad) {
     if note(Some("Keyboard Shortcuts"), "The keys and mouse buttons (Help).", None, true) {
         cad.shortcuts = true;
     }
-    if note(Some("About Mendy CAD"), "The version, and whether a newer one is out (Help).", None, true) {
+    if note(Some("About ncCreateCAD"), "The version, and whether a newer one is out (Help).", None, true) {
         cad.about = true;
     }
 }

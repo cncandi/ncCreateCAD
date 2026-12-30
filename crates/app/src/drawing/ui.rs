@@ -354,7 +354,7 @@ fn menu_bar(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, bar: &mut TitleBar,
                         cad.shortcuts = true;
                         ui.close();
                     }
-                    if crate::icons::menu_item(ui, "About Mendy CAD...").clicked() {
+                    if crate::icons::menu_item(ui, "About ncCreateCAD...").clicked() {
                         cad.about = true;
                         ui.close();
                     }

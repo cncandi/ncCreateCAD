@@ -101,7 +101,7 @@ pub fn how_installed(exe: &Path, home: Option<&Path>) -> Option<How> {
         return writable(dir).then(|| How::Zip(dir.to_path_buf()));
     }
     if cfg!(target_os = "linux") {
-        if home.is_some_and(|h| exe == h.join(".local/bin/mendy-cad")) {
+        if home.is_some_and(|h| exe == h.join(".local/bin/nccreatecad")) {
             return Some(How::Installed);
         }
         if dir.join("install.sh").is_file() && writable(dir) {
@@ -112,7 +112,7 @@ pub fn how_installed(exe: &Path, home: Option<&Path>) -> Option<How> {
 }
 
 fn writable(dir: &Path) -> bool {
-    let probe = dir.join(".mendy-cad-write-test");
+    let probe = dir.join(".nccreatecad-write-test");
     let ok = std::fs::File::create(&probe).is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
@@ -220,7 +220,7 @@ pub fn section(ui: &mut egui::Ui) {
     let strong = |t: String| egui::RichText::new(t).size(13.5).strong();
     match step() {
         Some(Step::Downloading { got, total }) => {
-            ui.label(strong(format!("Downloading Mendy CAD {}…", release.map_or(String::new(), |r| r.version))));
+            ui.label(strong(format!("Downloading ncCreateCAD {}…", release.map_or(String::new(), |r| r.version))));
             bar(ui, got, total);
             if button(ui, "Cancel", false) {
                 next_job(None);
@@ -248,12 +248,12 @@ pub fn section(ui: &mut egui::Ui) {
     }
     match (topbar::update(), topbar::latest()) {
         (Some(v), _) => {
-            ui.label(strong(format!("Mendy CAD {v} is out")));
+            ui.label(strong(format!("ncCreateCAD {v} is out")));
             let how = this_install();
             let asset = how.as_ref().zip(release.as_ref()).and_then(|(h, r)| pick(h, &r.assets)).cloned();
             match how.zip(asset) {
                 Some((how, a)) => {
-                    ui.add(egui::Label::new(format!("It downloads {:.0} MB, then Mendy CAD closes, installs it and opens again. You are asked about unsaved work first.", a.size as f64 / 1e6)).wrap());
+                    ui.add(egui::Label::new(format!("It downloads {:.0} MB, then ncCreateCAD closes, installs it and opens again. You are asked about unsaved work first.", a.size as f64 / 1e6)).wrap());
                     ui.add_space(4.0);
                     if button(ui, &format!("Update to {v}"), true) {
                         start(a, how);
@@ -276,7 +276,7 @@ pub fn section(ui: &mut egui::Ui) {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
         (_, Latest::Unknown) => {
-            ui.label("Whether a newer version is out is not known. Are you online?");
+            ui.label("No released version was found. Either none is out yet, or you are offline.");
             if button(ui, "Look Again", false) {
                 topbar::check(true);
             }
@@ -286,7 +286,7 @@ pub fn section(ui: &mut egui::Ui) {
 
 /// Where downloads wait to be installed.
 fn folder() -> PathBuf {
-    std::env::temp_dir().join("mendy-cad-update")
+    std::env::temp_dir().join("nccreatecad-update")
 }
 
 /// Download in the background, checking the SHA-256 as it comes.
@@ -308,7 +308,7 @@ fn download(a: &Asset, job: u64) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot make {}: {e}", dir.display()))?;
     let file = dir.join(&a.name);
     let part = dir.join(format!("{}.{job}.part", a.name));
-    let agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_per_read(Some(Duration::from_secs(60))).user_agent("mendy-cad").build().new_agent();
+    let agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_per_read(Some(Duration::from_secs(60))).user_agent("nccreatecad").build().new_agent();
     let mut res = agent.get(&a.url).call().map_err(|e| format!("The download did not start ({e}). Are you online?"))?;
     let total = res.body().content_length().unwrap_or(a.size).max(1);
     let mut body = res.body_mut().as_reader();
@@ -405,8 +405,8 @@ fn launch(file: &Path, how: &How, exe: &Path, pid: u32) -> std::io::Result<()> {
 pid=$1 pkg=$2 mode=$3 dir=$4 exe=$5
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 x=$(mktemp -d) || exit 1
-if tar -xzf "$pkg" -C "$x" && [ -f "$x/mendy-cad/mendy-cad" ]; then
-    if [ "$mode" = installed ]; then sh "$x/mendy-cad/install.sh"; else cp -Rf "$x/mendy-cad/." "$dir/"; fi
+if tar -xzf "$pkg" -C "$x" && [ -f "$x/nccreatecad/nccreatecad" ]; then
+    if [ "$mode" = installed ]; then sh "$x/nccreatecad/install.sh"; else cp -Rf "$x/nccreatecad/." "$dir/"; fi
 fi
 rm -rf "$x" "$pkg"
 exec "$exe"
@@ -414,7 +414,7 @@ exec "$exe"
     std::process::Command::new("sh")
         .arg("-c")
         .arg(SCRIPT)
-        .arg("mendy-cad-update")
+        .arg("nccreatecad-update")
         .arg(pid.to_string())
         .arg(file)
         .arg(mode)
@@ -441,9 +441,9 @@ mod tests {
         let v = serde_json::json!({
             "tag_name": "v0.11.1",
             "assets": [
-                {"name": "mendy-cad-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 7, "digest": "sha256:ABCD"},
-                {"name": "mendy-cad-windows-x64-setup.exe", "browser_download_url": "https://x/s", "size": 5, "digest": "sha256:ef01"},
-                {"name": "mendy-cad-windows-x64.zip", "browser_download_url": "https://x/z", "size": 6}
+                {"name": "nccreatecad-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 7, "digest": "sha256:ABCD"},
+                {"name": "nccreatecad-windows-x64-setup.exe", "browser_download_url": "https://x/s", "size": 5, "digest": "sha256:ef01"},
+                {"name": "nccreatecad-windows-x64.zip", "browser_download_url": "https://x/z", "size": 6}
             ]
         });
         parse(&v).unwrap()
@@ -461,13 +461,13 @@ mod tests {
         assert_eq!(pick(&How::Folder(PathBuf::new()), &r.assets).unwrap().url, "https://x/l");
     }
 
-    /// Online, about 70 MB: the real Linux package of v0.9.10, checked and
+    /// Online, about 70 MB: the real Linux package of the newest release, checked and
     /// unpacked over a folder as the program would after closing.
     #[test]
     #[ignore]
     #[cfg(target_os = "linux")]
     fn real_download_and_folder_install() {
-        let v: serde_json::Value = ureq::get("https://api.github.com/repos/mendylivium/MendyCAD/releases/tags/v0.9.10").header("User-Agent", "mendy-cad").call().unwrap().body_mut().read_to_string().map(|t| serde_json::from_str(&t).unwrap()).unwrap();
+        let v: serde_json::Value = ureq::get("https://api.github.com/repos/cncandi/ncCreateCAD/releases/latest").header("User-Agent", "nccreatecad").call().unwrap().body_mut().read_to_string().map(|t| serde_json::from_str(&t).unwrap()).unwrap();
         let r = parse(&v).unwrap();
         let a = pick(&How::Installed, &r.assets).unwrap().clone();
         // A wrong checksum is refused.
@@ -477,10 +477,10 @@ mod tests {
         let file = download(&a, JOB.load(Ordering::Relaxed)).unwrap();
         assert_eq!(std::fs::metadata(&file).unwrap().len(), a.size);
         // Over a folder, once the (already ended) program is gone.
-        let dir = std::env::temp_dir().join("mendy-cad-update-test");
+        let dir = std::env::temp_dir().join("nccreatecad-update-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("mendy-cad"), "old").unwrap();
+        std::fs::write(dir.join("nccreatecad"), "old").unwrap();
         let mut gone = std::process::Command::new("true").spawn().unwrap();
         let pid = gone.id();
         gone.wait().unwrap();
@@ -492,7 +492,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         }
         assert!(!file.exists(), "the package is removed once installed");
-        assert!(std::fs::metadata(dir.join("mendy-cad")).unwrap().len() > 1_000_000);
+        assert!(std::fs::metadata(dir.join("nccreatecad")).unwrap().len() > 1_000_000);
         assert!(dir.join("plugins/gear-generator/plugin.json").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -515,12 +515,12 @@ mod tests {
 
     #[test]
     fn built_from_source_is_not_updated() {
-        assert_eq!(how_installed(Path::new("/home/u/src/Mendy Cad/target/debug/mendy-cad"), Some(Path::new("/home/u"))), None);
-        assert_eq!(how_installed(Path::new("/home/u/src/Mendy Cad/target/release/mendy-cad"), Some(Path::new("/home/u"))), None);
+        assert_eq!(how_installed(Path::new("/home/u/src/Mendy Cad/target/debug/nccreatecad"), Some(Path::new("/home/u"))), None);
+        assert_eq!(how_installed(Path::new("/home/u/src/Mendy Cad/target/release/nccreatecad"), Some(Path::new("/home/u"))), None);
         if cfg!(target_os = "linux") {
-            assert_eq!(how_installed(Path::new("/home/u/.local/bin/mendy-cad"), Some(Path::new("/home/u"))), Some(How::Installed));
+            assert_eq!(how_installed(Path::new("/home/u/.local/bin/nccreatecad"), Some(Path::new("/home/u"))), Some(How::Installed));
             // A folder that is not the unpacked package.
-            assert_eq!(how_installed(Path::new("/usr/bin/mendy-cad"), Some(Path::new("/home/u"))), None);
+            assert_eq!(how_installed(Path::new("/usr/bin/nccreatecad"), Some(Path::new("/home/u"))), None);
         }
     }
 }

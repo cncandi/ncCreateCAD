@@ -53,7 +53,7 @@ fn num(x: f64) -> String {
 
 /// Wavefront OBJ, in millimetres.
 pub fn obj(bodies: &[MeshBody]) -> String {
-    let mut s = String::from("# Mendy CAD\n# units: millimetres\n");
+    let mut s = String::from("# ncCreateCAD\n# units: millimetres\n");
     let mut base = 1;
     for b in bodies {
         s += &format!("o {}\n", b.name.replace(char::is_whitespace, "_"));
@@ -113,7 +113,7 @@ fn three_mf_meshes(bodies: &[MeshBody]) -> String {
 
 /// The package around the objects; `items` are those that are printed.
 fn three_mf_package(objects: &str, items: &[usize]) -> Vec<u8> {
-    let mut model = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n <metadata name=\"Application\">Mendy CAD</metadata>\n <resources>\n{objects} </resources>\n <build>\n");
+    let mut model = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n <metadata name=\"Application\">ncCreateCAD</metadata>\n <resources>\n{objects} </resources>\n <build>\n");
     for i in items {
         model += &format!("  <item objectid=\"{i}\"/>\n");
     }
@@ -249,9 +249,9 @@ pub fn ifc(project: &str, bodies: &[IfcBody], secs: u64, version: &str) -> Strin
     };
     let guid = |what: &str| ifc_text(&ifc_guid(&format!("{project}/{stamp}/{what}")));
     let person = add("IFCPERSON($,'Unknown',$,$,$,$,$,$)".into());
-    let org = add("IFCORGANIZATION($,'Mendy CAD',$,$,$)".into());
+    let org = add("IFCORGANIZATION($,'ncCreateCAD',$,$,$)".into());
     let po = add(format!("IFCPERSONANDORGANIZATION({person},{org},$)"));
-    let app = add(format!("IFCAPPLICATION({org},{},'Mendy CAD','MendyCAD')", ifc_text(version)));
+    let app = add(format!("IFCAPPLICATION({org},{},'ncCreateCAD','ncCreateCAD')", ifc_text(version)));
     let owner = add(format!("IFCOWNERHISTORY({po},{app},$,.ADDED.,$,$,$,{secs})"));
     let units: Vec<String> = ["IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)", "IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)", "IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)", "IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)"].iter().map(|u| add(u.to_string())).collect();
     let units = add(format!("IFCUNITASSIGNMENT(({}))", units.join(",")));
@@ -306,7 +306,7 @@ pub fn ifc(project: &str, bodies: &[IfcBody], secs: u64, version: &str) -> Strin
         add(format!("IFCRELASSOCIATESMATERIAL({},{owner},$,$,({}),{})", guid(&format!("material{k}")), m.2.join(","), m.1));
     }
     let mut s = String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\n");
-    s += &format!("FILE_NAME({},'{stamp}',(''),(''),'Mendy CAD {version}','Mendy CAD','');\n", ifc_text(&format!("{project}.ifc")));
+    s += &format!("FILE_NAME({},'{stamp}',(''),(''),'ncCreateCAD {version}','ncCreateCAD','');\n", ifc_text(&format!("{project}.ifc")));
     s += "FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n";
     for (i, l) in lines.iter().enumerate() {
         s += &format!("#{}={l};\n", i + 1);

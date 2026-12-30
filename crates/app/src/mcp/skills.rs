@@ -64,7 +64,7 @@ pub fn index() -> String {
 pub fn answer(name: Option<&str>, file: Option<&str>) -> Result<String, String> {
     let list = || SKILLS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
     let Some(name) = name.filter(|n| !n.trim().is_empty()) else {
-        return Ok(format!("Skills of Mendy CAD (read one with skill {{\"name\": ...}} before that kind of work):\n{}", index()));
+        return Ok(format!("Skills of ncCreateCAD (read one with skill {{\"name\": ...}} before that kind of work):\n{}", index()));
     };
     let s = find(name).ok_or_else(|| format!("There is no skill {name}. There are: {}.", list()))?;
     match file.filter(|f| !f.trim().is_empty()) {
@@ -100,7 +100,7 @@ pub fn install_from_command_line(folder: Option<String>) {
     let dir = match folder.map(PathBuf::from).or_else(claude_folder) {
         Some(d) => d,
         None => {
-            eprintln!("No home folder was found: give the folder, mendy-cad --skills <folder>.");
+            eprintln!("No home folder was found: give the folder, nccreatecad --skills <folder>.");
             std::process::exit(1);
         }
     };

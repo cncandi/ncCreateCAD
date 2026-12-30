@@ -179,7 +179,7 @@ fn serve_client(stream: TcpStream, round: u64, wake: &Mutex<Option<Wake>>) -> st
         if let Some(w) = &*wake.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = w.send_event(WinitUserEvent::WakeUp);
         }
-        let answer = rx.recv_timeout(Duration::from_secs(180)).unwrap_or_else(|_| failure("Mendy CAD did not answer in time. A dialog may be open in it."));
+        let answer = rx.recv_timeout(Duration::from_secs(180)).unwrap_or_else(|_| failure("ncCreateCAD did not answer in time. A dialog may be open in it."));
         // At once: pictures are large.
         out.write_all(format!("{answer}\n").as_bytes())?;
     }
@@ -348,7 +348,7 @@ pub fn perform(cad: &mut Cad, kernel: &mut mendy_kernel::Kernel, tool: &str, arg
     let (doc, undo, dirty) = (cad.doc.clone(), cad.undo.len(), cad.dirty_file);
     let (asm, asm_undo) = cad.asm.as_ref().map_or((None, 0), |a| (Some(a.a.clone()), a.undo_len()));
     let name = cad.path.clone();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(cad, kernel, tool, args))).unwrap_or_else(|_| Err("This is something Mendy CAD cannot do (internal error). Nothing was changed.".into()));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(cad, kernel, tool, args))).unwrap_or_else(|_| Err("This is something ncCreateCAD cannot do (internal error). Nothing was changed.".into()));
     match result {
         Ok(mut v) => {
             note_selection(cad, tool, &mut v);
@@ -393,7 +393,7 @@ fn note_selection(cad: &Cad, tool: &str, v: &mut Value) {
     if cad.selection.len() > 8 {
         items.push(format!("and {} more", cad.selection.len() - 8));
     }
-    list.push(json!({ "type": "text", "text": format!("[Selected in Mendy CAD now: {}]", items.join("; ")) }));
+    list.push(json!({ "type": "text", "text": format!("[Selected in ncCreateCAD now: {}]", items.join("; ")) }));
 }
 
 fn finish(mut exit: MessageReader<AppExit>) {
@@ -1893,9 +1893,9 @@ mod tests {
             assert!(all.contains(s.name), "{all}");
         }
         let m = text(ai.raw("skill", json!({ "name": "modeling" })));
-        assert!(m.contains("# Modeling a part") && m.contains("# Mendy CAD modeling: reference"), "both files");
+        assert!(m.contains("# Modeling a part") && m.contains("# ncCreateCAD modeling: reference"), "both files");
         assert_eq!(text(ai.raw("guide", json!({}))), m);
-        assert!(text(ai.raw("skill", json!({ "name": "mendy-modeling", "file": "reference.md" }))).starts_with("# Mendy CAD modeling"));
+        assert!(text(ai.raw("skill", json!({ "name": "mendy-modeling", "file": "reference.md" }))).starts_with("# ncCreateCAD modeling"));
         assert!(text(ai.raw("skill", json!({ "name": "welding" }))).contains("mendy-assembly"));
         assert!(instructions().contains("mendy-sheetmetal"));
     }
@@ -2501,7 +2501,7 @@ mod tests {
         ai.0.selection = vec![crate::state::Sel::Face(top)];
         let v = ai.raw("mass_properties", json!({}));
         let last = v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
-        assert!(last.starts_with("[Selected in Mendy CAD now: Face<") && last.contains("plane"), "{last}");
+        assert!(last.starts_with("[Selected in ncCreateCAD now: Face<") && last.contains("plane"), "{last}");
         // Not twice in get_state, which has it already.
         assert_eq!(ai.raw("get_state", json!({}))["content"].as_array().unwrap().len(), 1);
     }

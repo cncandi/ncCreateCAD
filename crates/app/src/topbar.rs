@@ -10,8 +10,8 @@ use crate::state::Cad;
 
 const INK: Color32 = Color32::from_rgb(60, 60, 60);
 const BLUE: Color32 = Color32::from_rgb(0, 102, 204);
-const ISSUES: &str = "https://github.com/mendylivium/MendyCAD/issues/new";
-pub const DOWNLOAD: &str = "https://cad.mendyfi.site/#download";
+const ISSUES: &str = "https://github.com/cncandi/ncCreateCAD/issues/new";
+pub const DOWNLOAD: &str = "https://github.com/cncandi/ncCreateCAD/releases/latest";
 pub const SEARCH_W: f32 = 210.0;
 
 /// The newest release: not asked yet, being asked, its version, or unknown.
@@ -58,9 +58,9 @@ pub fn check(again: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             std::thread::spawn(|| {
-                let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(15))).user_agent("mendy-cad").build().new_agent();
+                let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(15))).user_agent("nccreatecad").build().new_agent();
                 let got = agent
-                    .get("https://api.github.com/repos/mendylivium/MendyCAD/releases/latest")
+                    .get("https://api.github.com/repos/cncandi/ncCreateCAD/releases/latest")
                     .call()
                     .ok()
                     .and_then(|mut r| r.body_mut().read_to_string().ok())
@@ -116,7 +116,7 @@ pub fn tools(ui: &mut egui::Ui, cad: &mut Cad, r: egui::Rect) {
         let resp = ui.interact(v, egui::Id::new("version_check"), egui::Sense::click());
         ui.painter().rect(v, 3.0, if resp.hovered() { Color32::from_rgb(208, 212, 219) } else { Color32::TRANSPARENT }, Stroke::new(1.0, Color32::from_rgb(200, 204, 210)), egui::StrokeKind::Inside);
         ui.painter().text(v.center(), Align2::CENTER_CENTER, env!("CARGO_PKG_VERSION"), FontId::proportional(11.5), INK);
-        if resp.on_hover_text(concat!("Mendy CAD ", env!("CARGO_PKG_VERSION"), " in the browser. Click for more about it.")).clicked() {
+        if resp.on_hover_text(concat!("ncCreateCAD ", env!("CARGO_PKG_VERSION"), " in the browser. Click for more about it.")).clicked() {
             cad.about = true;
         }
         return;
@@ -126,8 +126,8 @@ pub fn tools(ui: &mut egui::Ui, cad: &mut Cad, r: egui::Rect) {
     let newest = update();
     let update = newest.is_some();
     let (text, tip) = match (newest, latest()) {
-        (Some(v), _) => (v.clone(), format!("Mendy CAD {v} is out; this is {ours}. Click to update.")),
-        (_, Latest::Is(_)) => (ours.to_string(), format!("Mendy CAD {ours} is the newest version. Click for more about it.")),
+        (Some(v), _) => (v.clone(), format!("ncCreateCAD {v} is out; this is {ours}. Click to update.")),
+        (_, Latest::Is(_)) => (ours.to_string(), format!("ncCreateCAD {ours} is the newest version. Click for more about it.")),
         (_, Latest::Asking) => (ours.to_string(), "Looking for a newer version…".to_string()),
         (_, Latest::Unknown) => (ours.to_string(), "Whether a newer version is out is not known (offline?). Click to look again.".to_string()),
     };

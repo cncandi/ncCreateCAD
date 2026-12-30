@@ -112,7 +112,7 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, bar: &mut TitleBar, quit: &mut
                         cad.shortcuts = true;
                         ui.close();
                     }
-                    if crate::icons::menu_item(ui, "About Mendy CAD...").clicked() {
+                    if crate::icons::menu_item(ui, "About ncCreateCAD...").clicked() {
                         cad.about = true;
                         ui.close();
                     }

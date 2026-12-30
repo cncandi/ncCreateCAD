@@ -1,9 +1,9 @@
 ---
 name: mendy-checking
-description: Use together with mendy-modeling, mendy-editing or mendy-assembly in Mendy CAD, whenever a part or assembly is built or changed: decide the checks with their numbers before building, then prove each one with measure, mass_properties, list_faces and check_interference before saying it is done.
+description: Use together with mendy-modeling, mendy-editing or mendy-assembly in ncCreateCAD, whenever a part or assembly is built or changed: decide the checks with their numbers before building, then prove each one with measure, mass_properties, list_faces and check_interference before saying it is done.
 ---
 
-# Checking a design in Mendy CAD
+# Checking a design in ncCreateCAD
 
 A command that answers `ok: true` only says it ran. The part is right when every number the request implies has been measured and matches. Decide those numbers before the first build call, and report each one at the end.
 

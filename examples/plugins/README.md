@@ -1,6 +1,6 @@
-# Mendy CAD plugins
+# ncCreateCAD plugins
 
-A plugin is a program of its own. Mendy CAD runs it with the model and shows
+A plugin is a program of its own. ncCreateCAD runs it with the model and shows
 what it answers. Plugins run in the desktop program only, not in the browser.
 
 A plugin can:
@@ -22,12 +22,12 @@ Each plugin is a folder of its own, with a `plugin.json`, in:
 
 | System  | Folder |
 |---------|--------|
-| Windows | `%APPDATA%\Mendy CAD\plugins\` |
-| macOS   | `~/Library/Application Support/Mendy CAD/plugins/` |
-| Linux   | `~/.local/share/mendy-cad/plugins/` |
+| Windows | `%APPDATA%\ncCreateCAD\plugins\` |
+| macOS   | `~/Library/Application Support/ncCreateCAD/plugins/` |
+| Linux   | `~/.local/share/nccreatecad/plugins/` |
 
-Plugins that come with Mendy CAD (the Gear Generator) are in `plugins/` next to
-the program (on Linux, after `install.sh`, in `~/.local/lib/mendy-cad/plugins/`).
+Plugins that come with ncCreateCAD (the Gear Generator) are in `plugins/` next to
+the program (on Linux, after `install.sh`, in `~/.local/lib/nccreatecad/plugins/`).
 More folders can be named in the `MENDY_PLUGINS` environment variable. A
 plugin of yours with the same name comes first.
 
@@ -36,9 +36,8 @@ plugin of yours with the same name comes first.
 - **Installed** shows the folder and can open it. It lists the plugins found,
   removes the ones you installed, and says why a folder could not be read.
   Press **Reload** after adding a plugin by hand.
-- **Available** lists the plugins in the catalog of the
-  [mendycad-plugins](https://github.com/mendylivium/mendycad-plugins)
-  repository, with a search box. **Install** downloads the ZIP for your system,
+- **Available** lists the plugins in the catalog of this
+  repository ([plugins/catalog/index.json](../../plugins/catalog/index.json)), with a search box. **Install** downloads the ZIP for your system,
   checks its SHA-256 checksum, and unpacks it into your plugin folder.
   **Update** appears when the catalog has a newer version.
 

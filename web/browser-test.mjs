@@ -1,4 +1,4 @@
-// Open web/dist in Chrome, wait until Mendy CAD has started, take a picture.
+// Open web/dist in Chrome, wait until ncCreateCAD has started, take a picture.
 // Needs nothing but Node 22 or newer and a Chrome:
 //   CHROME=/path/to/chrome node browser-test.mjs
 import http from "node:http";

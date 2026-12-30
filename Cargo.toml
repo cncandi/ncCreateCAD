@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/document", "crates/kernel", "crates/kernel-types", "crates/brep", "crates/kernel-brep", "crates/engine", "crates/photo", "crates/app", "crates/meshfit", "crates/fea", "crates/cam", "crates/thumbnails", "plugins/gear-generator"]
 exclude = ["vendor/cadrum", "vendor/epaint", "web"]
-# `cargo run` and `cargo build` at the top: Mendy CAD (with the Gear Generator).
+# `cargo run` and `cargo build` at the top: ncCreateCAD (with the Gear Generator).
 default-members = ["crates/app"]
 
 [workspace.package]

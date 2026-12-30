@@ -11,11 +11,11 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
         return;
     }
     let mut open = true;
-    let exe = std::env::current_exe().map_or("mendy-cad".into(), |p| p.display().to_string());
+    let exe = std::env::current_exe().map_or("nccreatecad".into(), |p| p.display().to_string());
     egui::Window::new("AI Access (MCP)").default_pos(egui::pos2(300.0, 180.0)).open(&mut open).resizable(false).show(ctx, |ui| {
         ui.set_width(520.0);
         let mut on = allowed();
-        if ui.checkbox(&mut on, "Let AI programs on this computer control Mendy CAD").changed() {
+        if ui.checkbox(&mut on, "Let AI programs on this computer control ncCreateCAD").changed() {
             cad.mcp_switch = Some(on);
         }
         let (state, color) = match (RUNNING.load(Ordering::SeqCst), server().error.clone()) {
@@ -27,10 +27,10 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
         ui.label(egui::RichText::new("They can build and change models, and open, save and export the files you could. Nothing is reachable from the network, but allow only programs you trust.").weak());
         ui.separator();
         ui.label("For Claude Code, run this once:");
-        snippet(ui, &format!("claude mcp add mendy-cad -- \"{exe}\" --mcp"));
+        snippet(ui, &format!("claude mcp add nccreatecad -- \"{exe}\" --mcp"));
         ui.add_space(4.0);
         ui.label("For Claude Desktop, Cursor and others, add this to their MCP settings:");
-        let json = serde_json::json!({ "mcpServers": { "mendy-cad": { "command": exe, "args": ["--mcp"] } } });
+        let json = serde_json::json!({ "mcpServers": { "nccreatecad": { "command": exe, "args": ["--mcp"] } } });
         snippet(ui, &serde_json::to_string_pretty(&json).unwrap_or_default());
         ui.label(egui::RichText::new("If no window is open, they start one, as long as this is on.").weak());
         ui.separator();
@@ -43,7 +43,7 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
 fn skills(ui: &mut egui::Ui) {
     let key = egui::Id::new("skills_installed");
     ui.label(egui::RichText::new("Skills").strong());
-    ui.label(egui::RichText::new("Guides that teach AI agents to model, change, check, assemble, draw, bend sheet metal and print with Mendy CAD. The chat and every MCP client read them through the skill tool; Claude Code can also keep them in its skills folder.").weak());
+    ui.label(egui::RichText::new("Guides that teach AI agents to model, change, check, assemble, draw, bend sheet metal and print with ncCreateCAD. The chat and every MCP client read them through the skill tool; Claude Code can also keep them in its skills folder.").weak());
     for s in super::skills::SKILLS {
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(s.name).monospace().size(11.5));

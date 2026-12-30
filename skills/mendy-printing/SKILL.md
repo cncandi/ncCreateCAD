@@ -1,11 +1,11 @@
 ---
 name: mendy-printing
-description: Use when a Mendy CAD part or assembly is meant for 3D printing (FDM): designing it to print well, checking walls, fits and overhangs, and exporting STL or 3MF for the user's slicer.
+description: Use when a ncCreateCAD part or assembly is meant for 3D printing (FDM): designing it to print well, checking walls, fits and overhangs, and exporting STL or 3MF for the user's slicer.
 ---
 
-# 3D printing from Mendy CAD
+# 3D printing from ncCreateCAD
 
-A part prints well when it was designed for the layers it is made of. Decide how it will lie on the bed while modelling it. Mendy CAD does not slice: the model goes to the user's slicer.
+A part prints well when it was designed for the layers it is made of. Decide how it will lie on the bed while modelling it. ncCreateCAD does not slice: the model goes to the user's slicer.
 
 ## Design for printing (FDM, 0.4 mm nozzle)
 

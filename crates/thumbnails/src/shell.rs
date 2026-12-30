@@ -17,7 +17,7 @@ use windows::core::{BOOL, Error, GUID, HRESULT, IUnknown, Interface, Ref, Result
 use crate::{picture, second_line};
 
 /// Ours: the installer registers the same.
-const CLASS: GUID = GUID::from_u128(0x3e83f000_2caf_4d5c_afa5_aff6816f434a);
+const CLASS: GUID = GUID::from_u128(0x26eed07f_f2e8_4bca_a117_fd0804b6ebd8);
 
 /// How many objects there are, and locks: the library stays loaded for them.
 static LIVE: AtomicUsize = AtomicUsize::new(0);

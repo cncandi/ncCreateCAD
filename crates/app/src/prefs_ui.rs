@@ -224,7 +224,7 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            if !in_doc && !matches!(d.page, Page::Ai | Page::Plugins) && ui.button("Reset...").on_hover_text("This page as it was when Mendy CAD was new").clicked() {
+            if !in_doc && !matches!(d.page, Page::Ai | Page::Plugins) && ui.button("Reset...").on_hover_text("This page as it was when ncCreateCAD was new").clicked() {
                 reset(&mut d);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -515,7 +515,7 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
                 ui.add(egui::DragValue::new(&mut p.recent).update_while_editing(false).range(5..=100));
             });
             head(ui, "Files");
-            note(ui, "File > Open reads Mendy CAD documents, STEP, BREP, STL, OBJ, 3MF and DXF, and DWG where a converter is installed.");
+            note(ui, "File > Open reads ncCreateCAD documents, STEP, BREP, STL, OBJ, 3MF and DXF, and DWG where a converter is installed.");
             if let Some(dir) = crate::recent::dir() {
                 note(ui, &format!("Settings are kept in {}", dir.display()));
             }

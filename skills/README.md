@@ -1,8 +1,8 @@
-# Mendy CAD skills for AI agents
+# ncCreateCAD skills for AI agents
 
-These skills teach an AI agent to work in Mendy CAD through its MCP tools: to plan a design as numbers, build it in a few checked steps, and prove it right before saying it is done. Each folder is one skill in the Agent Skills format: a `SKILL.md` whose `name` and `description` tell the agent when to load it, and sometimes a `reference.md` with the details.
+These skills teach an AI agent to work in ncCreateCAD through its MCP tools: to plan a design as numbers, build it in a few checked steps, and prove it right before saying it is done. Each folder is one skill in the Agent Skills format: a `SKILL.md` whose `name` and `description` tell the agent when to load it, and sometimes a `reference.md` with the details.
 
-The skills are built into Mendy CAD. Its MCP server's `skill` tool returns them, so the agent in Mendy CAD's own chat, or any MCP client, can read them without these files.
+The skills are built into ncCreateCAD. Its MCP server's `skill` tool returns them, so the agent in ncCreateCAD's own chat, or any MCP client, can read them without these files.
 
 | Skill | The agent loads it when it |
 |---|---|
@@ -19,16 +19,16 @@ The skills are built into Mendy CAD. Its MCP server's `skill` tool returns them,
 
 ## Install for Claude Code and other agents
 
-In Mendy CAD: **Tools > AI Access (MCP)**, then **Install skills for Claude Code**. It copies these folders into `~/.claude/skills/`.
+In ncCreateCAD: **Tools > AI Access (MCP)**, then **Install skills for Claude Code**. It copies these folders into `~/.claude/skills/`.
 
 From a terminal:
 
 ```sh
-mendy-cad --skills                 # into ~/.claude/skills
-mendy-cad --skills /path/to/skills # into another agent's skills folder
+nccreatecad --skills                 # into ~/.claude/skills
+nccreatecad --skills /path/to/skills # into another agent's skills folder
 ```
 
-Run it again after updating Mendy CAD, so the skills match the tools.
+Run it again after updating ncCreateCAD, so the skills match the tools.
 
 ## Maintaining
 

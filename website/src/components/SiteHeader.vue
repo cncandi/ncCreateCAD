@@ -22,7 +22,7 @@ function flip() {
 <template>
   <header class="sticky top-0 z-40 border-b border-base-300 bg-base-100">
     <div class="wrap flex h-14 items-center gap-1">
-      <a href="#main" class="mr-auto flex items-center" aria-label="Mendy CAD, to the top">
+      <a href="#main" class="mr-auto flex items-center" aria-label="ncCreateCAD, to the top">
         <span class="logo" />
       </a>
       <nav class="hidden md:flex" aria-label="Sections">

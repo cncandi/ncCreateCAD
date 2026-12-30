@@ -416,7 +416,7 @@ fn folders() -> Vec<PathBuf> {
     if let Some(bin) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         v.push(bin.join("plugins"));
         // Linux, installed in ~/.local/bin by install.sh.
-        v.push(bin.join("../lib/mendy-cad/plugins"));
+        v.push(bin.join("../lib/nccreatecad/plugins"));
     }
     // `cargo run`: the plugins in the source (their programs are beside Mendy).
     if cfg!(debug_assertions) {

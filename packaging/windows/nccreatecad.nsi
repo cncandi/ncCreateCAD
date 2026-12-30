@@ -1,6 +1,6 @@
 ; The Windows installer. For the current user only, so it needs no
 ; administrator. Made by:
-;   makensis -DVERSION=1.2.3 -DSOURCE=<folder with mendy-cad.exe> -DOUT=<setup.exe> mendy-cad.nsi
+;   makensis -DVERSION=1.2.3 -DSOURCE=<folder with nccreatecad.exe> -DOUT=<setup.exe> nccreatecad.nsi
 Unicode true
 !ifndef VERSION
   !error "VERSION is not defined"
@@ -9,7 +9,7 @@ Unicode true
   !error "SOURCE is not defined"
 !endif
 !ifndef OUT
-  !define OUT "mendy-cad-setup.exe"
+  !define OUT "nccreatecad-setup.exe"
 !endif
 
 !include MUI2.nsh
@@ -17,18 +17,18 @@ Unicode true
 !include x64.nsh
 !include WinVer.nsh
 
-!define APP "Mendy CAD"
+!define APP "ncCreateCAD"
 ; The library that gives Explorer the pictures of our files (crates/thumbnails,
 ; the class of its shell.rs), and what Explorer calls such a one.
-!define THUMBS "{3e83f000-2caf-4d5c-afa5-aff6816f434a}"
+!define THUMBS "{26eed07f-f2e8-4bca-a117-fd0804b6ebd8}"
 !define PROVIDER "{E357FCCD-A995-4576-B01F-234630154E96}"
 ; Where that library lies for all users, in a folder only administrators write to.
-!define SHARED "$COMMONFILES64\Mendy CAD"
-!define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\MendyCAD"
+!define SHARED "$COMMONFILES64\ncCreateCAD"
+!define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\ncCreateCAD"
 
 Name "${APP}"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\Mendy CAD"
+InstallDir "$LOCALAPPDATA\Programs\ncCreateCAD"
 InstallDirRegKey HKCU "${UNINST}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -40,11 +40,11 @@ VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey ProductVersion "${VERSION}"
 VIAddVersionKey LegalCopyright "GPL-3.0"
 
-!define MUI_ICON "mendy-cad.ico"
-!define MUI_UNICON "mendy-cad.ico"
+!define MUI_ICON "nccreatecad.ico"
+!define MUI_UNICON "nccreatecad.ico"
 !define MUI_COMPONENTSPAGE_NODESC
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\mendy-cad.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\nccreatecad.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Run ${APP}"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -60,9 +60,9 @@ VIAddVersionKey LegalCopyright "GPL-3.0"
 !macro WaitClosed un
 Function ${un}WaitClosed
   again:
-  IfFileExists "$INSTDIR\mendy-cad.exe" 0 done
+  IfFileExists "$INSTDIR\nccreatecad.exe" 0 done
   ClearErrors
-  FileOpen $0 "$INSTDIR\mendy-cad.exe" a
+  FileOpen $0 "$INSTDIR\nccreatecad.exe" a
   IfErrors 0 free
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is running. Save your work, close it, and press Retry." /SD IDCANCEL IDRETRY again
   SetErrorLevel 2
@@ -83,19 +83,19 @@ Function .onInit
 FunctionEnd
 
 !macro Type ext name
-  WriteRegStr HKCU "Software\Classes\MendyCAD.${ext}" "" "${name}"
-  WriteRegStr HKCU "Software\Classes\MendyCAD.${ext}\DefaultIcon" "" '"$INSTDIR\mendy-cad.exe",0'
-  WriteRegStr HKCU "Software\Classes\MendyCAD.${ext}\shell\open\command" "" '"$INSTDIR\mendy-cad.exe" "%1"'
-  WriteRegStr HKCU "Software\Classes\.${ext}" "" "MendyCAD.${ext}"
-  WriteRegStr HKCU "Software\Classes\MendyCAD.${ext}\ShellEx\${PROVIDER}" "" "${THUMBS}"
+  WriteRegStr HKCU "Software\Classes\ncCreateCAD.${ext}" "" "${name}"
+  WriteRegStr HKCU "Software\Classes\ncCreateCAD.${ext}\DefaultIcon" "" '"$INSTDIR\nccreatecad.exe",0'
+  WriteRegStr HKCU "Software\Classes\ncCreateCAD.${ext}\shell\open\command" "" '"$INSTDIR\nccreatecad.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\.${ext}" "" "ncCreateCAD.${ext}"
+  WriteRegStr HKCU "Software\Classes\ncCreateCAD.${ext}\ShellEx\${PROVIDER}" "" "${THUMBS}"
   WriteRegStr HKCU "Software\Classes\.${ext}\ShellEx\${PROVIDER}" "" "${THUMBS}"
 !macroend
 
 !macro UnType ext
-  DeleteRegKey HKCU "Software\Classes\MendyCAD.${ext}"
+  DeleteRegKey HKCU "Software\Classes\ncCreateCAD.${ext}"
   ; Only if it is still ours.
   ReadRegStr $0 HKCU "Software\Classes\.${ext}" ""
-  StrCmp $0 "MendyCAD.${ext}" 0 +2
+  StrCmp $0 "ncCreateCAD.${ext}" 0 +2
   DeleteRegKey HKCU "Software\Classes\.${ext}"
   DeleteRegKey HKCU "Software\Classes\.${ext}\ShellEx\${PROVIDER}"
 !macroend
@@ -112,10 +112,10 @@ FunctionEnd
 Function ForAll
   ClearErrors
   CreateDirectory "${SHARED}"
-  FileOpen $0 "${SHARED}\mendy-cad.tmp" w
+  FileOpen $0 "${SHARED}\nccreatecad.tmp" w
   IfErrors done
   FileClose $0
-  Delete "${SHARED}\mendy-cad.tmp"
+  Delete "${SHARED}\nccreatecad.tmp"
   Delete "${SHARED}\mendy-thumbnails-*.dll"
   SetOutPath "${SHARED}"
   SetOverwrite try
@@ -123,7 +123,7 @@ Function ForAll
   SetOverwrite on
   SetOutPath "$INSTDIR"
   SetRegView 64
-  WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}" "" "Mendy CAD Thumbnails"
+  WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}" "" "ncCreateCAD Thumbnails"
   WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}\InprocServer32" "" "${SHARED}\mendy-thumbnails-${VERSION}.dll"
   WriteRegStr HKLM "Software\Classes\CLSID\${THUMBS}\InprocServer32" "ThreadingModel" "Apartment"
   !insertmacro AllType mcpart
@@ -147,7 +147,7 @@ Section "${APP}" Main
   SectionIn RO
   Call WaitClosed
   SetOutPath "$INSTDIR"
-  File "${SOURCE}\mendy-cad.exe"
+  File "${SOURCE}\nccreatecad.exe"
   ; The Visual C++ runtime, so that nothing else must be installed.
   File /nonfatal "${SOURCE}\*.dll"
   File "/oname=LICENSE.txt" "..\..\LICENSE.txt"
@@ -157,13 +157,13 @@ Section "${APP}" Main
   File /nonfatal /r "${SOURCE}\plugins\*.*"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\mendy-cad.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\nccreatecad.exe"
 
   WriteRegStr HKCU "${UNINST}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\mendy-cad.exe"
-  WriteRegStr HKCU "${UNINST}" "Publisher" "mendylivium"
-  WriteRegStr HKCU "${UNINST}" "URLInfoAbout" "https://github.com/mendylivium/MendyCAD"
+  WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\nccreatecad.exe"
+  WriteRegStr HKCU "${UNINST}" "Publisher" "cncandi"
+  WriteRegStr HKCU "${UNINST}" "URLInfoAbout" "https://github.com/cncandi/ncCreateCAD"
   WriteRegStr HKCU "${UNINST}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNINST}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
@@ -175,10 +175,10 @@ Section "${APP}" Main
 SectionEnd
 
 Section "Desktop shortcut" Desktop
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\mendy-cad.exe"
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\nccreatecad.exe"
 SectionEnd
 
-Section "Open Mendy CAD files by double-click, with pictures" Types
+Section "Open ncCreateCAD files by double-click, with pictures" Types
   ; Explorer may have the one of the version before loaded still: each has a
   ; name of its own, and those no longer in use go.
   Delete "$INSTDIR\mendy-thumbnails-*.dll"
@@ -187,17 +187,17 @@ Section "Open Mendy CAD files by double-click, with pictures" Types
   SetOverwrite on
   ; (This program is a 32-bit one, Explorer is not.)
   SetRegView 64
-  WriteRegStr HKCU "Software\Classes\CLSID\${THUMBS}" "" "Mendy CAD Thumbnails"
+  WriteRegStr HKCU "Software\Classes\CLSID\${THUMBS}" "" "ncCreateCAD Thumbnails"
   WriteRegStr HKCU "Software\Classes\CLSID\${THUMBS}\InprocServer32" "" "$INSTDIR\mendy-thumbnails-${VERSION}.dll"
   WriteRegStr HKCU "Software\Classes\CLSID\${THUMBS}\InprocServer32" "ThreadingModel" "Apartment"
   SetRegView lastused
-  !insertmacro Type mcpart "Mendy CAD Part"
-  !insertmacro Type mcasm "Mendy CAD Assembly"
-  !insertmacro Type mcdrw "Mendy CAD Drawing"
+  !insertmacro Type mcpart "ncCreateCAD Part"
+  !insertmacro Type mcasm "ncCreateCAD Assembly"
+  !insertmacro Type mcdrw "ncCreateCAD Drawing"
   ; As versions before 0.17.9 named them.
-  !insertmacro Type mendy "Mendy CAD Part"
-  !insertmacro Type mendyasm "Mendy CAD Assembly"
-  !insertmacro Type mendydrw "Mendy CAD Drawing"
+  !insertmacro Type mendy "ncCreateCAD Part"
+  !insertmacro Type mendyasm "ncCreateCAD Assembly"
+  !insertmacro Type mendydrw "ncCreateCAD Drawing"
   Call ForAll
   ; Only icons in all folders: a setting of Windows (Folder Options, View;
   ; also "Adjust for best performance").
@@ -213,7 +213,7 @@ SectionEnd
 Section "Uninstall"
   Call un.WaitClosed
   ; Only what was installed: the folder may hold files of the user.
-  Delete "$INSTDIR\mendy-cad.exe"
+  Delete "$INSTDIR\nccreatecad.exe"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\concrt140.dll"
   Delete "$INSTDIR\msvcp140*.dll"

@@ -1,4 +1,4 @@
-# Installs Mendy CAD with this setup, asks Windows for the thumbnail of a file
+# Installs ncCreateCAD with this setup, asks Windows for the thumbnail of a file
 # of ours as Explorer does, and takes it off again. For the release workflow,
 # which runs as an administrator, as everything does where User Account Control
 # is off: Windows gives such a program no extension that only one user has, so
@@ -39,8 +39,8 @@ try {
         $env:USERPROFILE = $own; $env:APPDATA = "$own\AppData\Roaming"; $env:LOCALAPPDATA = "$own\AppData\Local"; $env:TEMP = $env:TMP = "$own\AppData\Local\Temp"
         New-Item -ItemType Directory -Force -Path $env:TEMP, $env:APPDATA | Out-Null
     }
-    $dir = Join-Path $env:LOCALAPPDATA 'Programs\Mendy CAD'
-    $class = 'HKCU:\Software\Classes\CLSID\{3e83f000-2caf-4d5c-afa5-aff6816f434a}'
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\ncCreateCAD'
+    $class = 'HKCU:\Software\Classes\CLSID\{26eed07f-f2e8-4bca-a117-fd0804b6ebd8}'
     $all = $class -replace '^HKCU', 'HKLM'
     Start-Process -Wait -FilePath $Setup -ArgumentList '/S', "/D=$dir"
     if (-not (Test-Path (Get-ItemProperty "$class\InprocServer32").'(default)')) { throw 'The library was not installed.' }

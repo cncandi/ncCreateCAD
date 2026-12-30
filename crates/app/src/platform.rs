@@ -44,15 +44,15 @@ impl Pick {
     fn filter(self) -> (&'static str, &'static [&'static str]) {
         match self {
             Pick::Part => ("All that can be opened", OPENS),
-            Pick::Component => ("Mendy CAD Part or Assembly", mendy_document::files::COMPONENTS),
-            Pick::Press | Pick::InsertPart => ("Mendy CAD Part", mendy_document::files::PARTS),
+            Pick::Component => ("ncCreateCAD Part or Assembly", mendy_document::files::COMPONENTS),
+            Pick::Press | Pick::InsertPart => ("ncCreateCAD Part", mendy_document::files::PARTS),
             Pick::Equations => ("Equations", &["txt"]),
             Pick::Points => ("Points", &["txt", "csv", "sldcrv"]),
             Pick::Format => ("Sheet Format", mendy_document::files::FORMATS),
             Pick::Picture => ("Pictures", crate::looks_ui::PICTURE_EXTS),
             Pick::SketchDxf => ("DXF", &["dxf", "DXF"]),
-            Pick::Compare => ("Mendy CAD Part", mendy_document::files::PARTS),
-            Pick::DrawingModel => ("Mendy CAD Part", mendy_document::files::PARTS),
+            Pick::Compare => ("ncCreateCAD Part", mendy_document::files::PARTS),
+            Pick::DrawingModel => ("ncCreateCAD Part", mendy_document::files::PARTS),
             Pick::Font => ("Fonts", &["ttf", "otf", "TTF", "OTF"]),
         }
     }
@@ -200,7 +200,7 @@ pub fn open(pick: Pick) {
                 let both: Vec<&str> = e.iter().map(String::as_str).chain(upper.iter().map(String::as_str)).collect();
                 dialog = dialog.add_filter(n.as_str(), &both);
             }
-            for (n, e) in [("Mendy CAD", mendy_document::files::ALL), ("STEP", &["step", "stp", "STEP", "STP"]), ("Mesh (STL, OBJ, 3MF)", &["stl", "obj", "3mf", "STL", "OBJ", "3MF"]), ("AutoCAD (DXF, DWG)", &["dxf", "dwg", "DXF", "DWG"]), ("SolidWorks", &["sldprt", "sldasm", "slddrw", "SLDPRT", "SLDASM", "SLDDRW"]), ("Autodesk Inventor and Fusion", &["ipt", "iam", "f3d", "f3z"])] {
+            for (n, e) in [("ncCreateCAD", mendy_document::files::ALL), ("STEP", &["step", "stp", "STEP", "STP"]), ("Mesh (STL, OBJ, 3MF)", &["stl", "obj", "3mf", "STL", "OBJ", "3MF"]), ("AutoCAD (DXF, DWG)", &["dxf", "dwg", "DXF", "DWG"]), ("SolidWorks", &["sldprt", "sldasm", "slddrw", "SLDPRT", "SLDASM", "SLDDRW"]), ("Autodesk Inventor and Fusion", &["ipt", "iam", "f3d", "f3z"])] {
                 dialog = dialog.add_filter(n, e);
             }
         } else {
@@ -465,7 +465,7 @@ pub fn keep_work(cad: Res<Cad>, time: Res<Time>, mut last: Local<(f64, u64, bool
         crate::stored::refresh();
         last.0 = now;
         if let Some((name, text, when)) = (host.kept)() {
-            if (host.confirm)(&format!("Mendy CAD kept work that was not saved: {name} ({when}).\n\nOpen it?")) {
+            if (host.confirm)(&format!("ncCreateCAD kept work that was not saved: {name} ({when}).\n\nOpen it?")) {
                 deliver(Opened { pick: Pick::Part, name, path: None, text: Ok(text), bytes: None });
                 RECOVERED.store(true, Ordering::Relaxed);
             } else {
@@ -595,7 +595,7 @@ pub fn recover_window(ctx: &bevy_egui::egui::Context, cad: &mut Cad) {
     let Some((name, text, when)) = found else { return };
     let (mut open, mut drop) = (false, false);
     egui::Window::new("Recover Unsaved Work").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.label(format!("Mendy CAD kept work that was not saved when it last closed:\n\n{name}  ({when})"));
+        ui.label(format!("ncCreateCAD kept work that was not saved when it last closed:\n\n{name}  ({when})"));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             open = ui.button("Open It").clicked();

@@ -1,5 +1,5 @@
-//! Plugins to download: the catalog of the mendycad-plugins repository (an
-//! index.json on its "catalog" release), installed into the user's plugin
+//! Plugins to download: the catalog of this repository
+//! (plugins/catalog/index.json), installed into the user's plugin
 //! folder; or a plugin's ZIP from a file.
 
 use bevy_egui::egui;
@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 /// The catalog. MENDY_PLUGIN_INDEX names another (a URL or a file).
-const INDEX: &str = "https://github.com/mendylivium/mendycad-plugins/releases/download/catalog/index.json";
+const INDEX: &str = "https://raw.githubusercontent.com/cncandi/ncCreateCAD/master/plugins/catalog/index.json";
 
 /// How big a download may be.
 const MOST: u64 = 300 << 20;
@@ -105,7 +105,7 @@ fn index_url() -> String {
 /// A URL's bytes, or a file's: a relative one beside the index.
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if url.starts_with("http://") || url.starts_with("https://") {
-        let agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(10))).timeout_per_read(Some(std::time::Duration::from_secs(60))).user_agent("mendy-cad").build().new_agent();
+        let agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(10))).timeout_per_read(Some(std::time::Duration::from_secs(60))).user_agent("nccreatecad").build().new_agent();
         let mut r = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
         return r.body_mut().with_config().limit(MOST).read_to_vec().map_err(|e| format!("{url}: {e}"));
     }
@@ -428,7 +428,7 @@ pub fn page(ui: &mut egui::Ui) {
             for p in &plugins {
                 let m = &p.manifest;
                 let title = if m.version.is_empty() { m.name.clone() } else { format!("{}  {}", m.name, m.version) };
-                let by = if removable(p) { m.author.clone() } else if m.author.is_empty() { "Came with Mendy CAD".into() } else { format!("{} · came with Mendy CAD", m.author) };
+                let by = if removable(p) { m.author.clone() } else if m.author.is_empty() { "Came with ncCreateCAD".into() } else { format!("{} · came with ncCreateCAD", m.author) };
                 let newer = entry_of(&entries, p).filter(|e| crate::topbar::newer(&e.version, &m.version) && e.downloads.contains_key(system())).cloned();
                 card(
                     ui,
@@ -534,7 +534,7 @@ pub fn page(ui: &mut egui::Ui) {
                         } else if !e.downloads.contains_key(system()) {
                             ui.label(egui::RichText::new(format!("Not for {}", system())).weak());
                         } else if too_old {
-                            ui.label(egui::RichText::new(format!("Needs Mendy CAD {}", e.min_mendy)).weak());
+                            ui.label(egui::RichText::new(format!("Needs ncCreateCAD {}", e.min_mendy)).weak());
                         } else {
                             let label = match have {
                                 Some(p) if crate::topbar::newer(&e.version, &p.manifest.version) => format!("Update to {}", e.version),
@@ -557,7 +557,7 @@ pub fn page(ui: &mut egui::Ui) {
         }
     }
     ui.add_space(6.0);
-    ui.label(egui::RichText::new("A plugin is a program of its own. Mendy writes the model to a file, starts the program with a line of JSON and shows what it answers. What it asks for is shown before it is installed or first used. Only add plugins you trust.").weak().size(11.0));
+    ui.label(egui::RichText::new("A plugin is a program of its own. ncCreateCAD writes the model to a file, starts the program with a line of JSON and shows what it answers. What it asks for is shown before it is installed or first used. Only add plugins you trust.").weak().size(11.0));
 }
 
 #[cfg(test)]

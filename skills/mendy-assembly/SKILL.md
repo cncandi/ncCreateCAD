@@ -1,9 +1,9 @@
 ---
 name: mendy-assembly
-description: Use when putting parts together in a Mendy CAD assembly (.mcasm), with components, mates, screws, nuts, washers, pins and bearings, and when making it move with motors, springs and motion keys.
+description: Use when putting parts together in a ncCreateCAD assembly (.mcasm), with components, mates, screws, nuts, washers, pins and bearings, and when making it move with motors, springs and motion keys.
 ---
 
-# Assemblies in Mendy CAD
+# Assemblies in ncCreateCAD
 
 An assembly places saved parts (components) and holds them with mates. Plan which part is fixed, how each other part is held, and which motion is left free, before inserting anything.
 

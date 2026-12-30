@@ -104,7 +104,7 @@ pub fn button(ui: &mut egui::Ui, text: &str, main: bool) -> bool {
 pub fn window(ctx: &egui::Context, cad: &mut Cad) {
     let Some(p) = cad.prompt.clone() else { return };
     let mut out = None;
-    modal(ctx, "prompt", "Mendy CAD", 400.0, |ui| {
+    modal(ctx, "prompt", "ncCreateCAD", 400.0, |ui| {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), egui::Sense::hover());
             ui.painter().circle_filled(r.center(), 21.0, Color32::from_rgb(226, 238, 251));

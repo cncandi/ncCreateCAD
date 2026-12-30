@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "keychain-generator",
+      "name": "Keychain Generator",
+      "version": "1.1.0",
+      "author": "Mendy CAD",
+      "about": "Name keychains to 3D print: raised letters on a base that follows them, joined in one piece, with a key ring and a border.",
+      "min_mendy": "0.9.1",
+      "downloads": {
+        "windows": {
+          "url": "https://github.com/mendylivium/mendycad-plugins/releases/download/catalog/keychain-generator-1.1.0-windows.zip",
+          "sha256": "2c5d6ad640038b0f6626288080452cfc2e9fd585f616cd5967753eedf4ca68a2",
+          "size": 742046
+        },
+        "linux": {
+          "url": "https://github.com/mendylivium/mendycad-plugins/releases/download/catalog/keychain-generator-1.1.0-linux.zip",
+          "sha256": "3c50c939d490f577708e4c4bdfa75d72211603ee762291ab6b96b39dff194692",
+          "size": 820433
+        }
+      },
+      "icon": "https://github.com/mendylivium/mendycad-plugins/releases/download/catalog/keychain-generator.png"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 ---
 name: mendy-simulation
-description: Use when the user asks in Mendy CAD whether a part is strong enough, how much it bends, what load it takes, where it would break, at what speed it vibrates, whether it buckles, how warm it gets, whether it survives a fall, how much drag it has in the wind, or how to make it lighter: run a study with simulate, check it against a hand calculation, and report it honestly.
+description: Use when the user asks in ncCreateCAD whether a part is strong enough, how much it bends, what load it takes, where it would break, at what speed it vibrates, whether it buckles, how warm it gets, whether it survives a fall, how much drag it has in the wind, or how to make it lighter: run a study with simulate, check it against a hand calculation, and report it honestly.
 ---
 
-# Simulation in Mendy CAD
+# Simulation in ncCreateCAD
 
 `simulate` divides the open part or assembly into small tetrahedra and solves how it bends, rings, buckles, warms or takes a fall; for wind it fills the air around it with cells. The answer is only as good as what you say holds the part and what pushes on it.
 

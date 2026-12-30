@@ -2,7 +2,7 @@
 name = "mendy-gear-generator"
 version.workspace = true
 edition.workspace = true
-description = "Gear Generator: a plugin of Mendy CAD that makes gears as parts with their features"
+description = "Gear Generator: a plugin of ncCreateCAD that makes gears as parts with their features"
 # Its program (src/main.rs) is built by the mendy-cad package, as gear-generator.
 autobins = false
 

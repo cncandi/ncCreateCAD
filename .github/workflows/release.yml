@@ -24,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --draft --repo "$GITHUB_REPOSITORY" --title "Mendy CAD $GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" --draft --repo "$GITHUB_REPOSITORY" --title "ncCreateCAD $GITHUB_REF_NAME" --generate-notes
 
   build:
     needs: draft
@@ -73,14 +73,14 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p dist pkg/mendy-cad
-          cp target/release/mendy-cad pkg/mendy-cad/
-          cp -r packaging/linux/install.sh packaging/linux/icons pkg/mendy-cad/
-          mkdir -p pkg/mendy-cad/plugins/gear-generator
-          cp target/release/gear-generator plugins/gear-generator/plugin.json pkg/mendy-cad/plugins/gear-generator/
-          mkdir -p pkg/mendy-cad/plugins/gear-generator/icons
-          cp plugins/gear-generator/icons/*.png pkg/mendy-cad/plugins/gear-generator/icons/
-          tar -C pkg -czf dist/mendy-cad-${{ matrix.name }}.tar.gz mendy-cad
+          mkdir -p dist pkg/nccreatecad
+          cp target/release/nccreatecad pkg/nccreatecad/
+          cp -r packaging/linux/install.sh packaging/linux/icons pkg/nccreatecad/
+          mkdir -p pkg/nccreatecad/plugins/gear-generator
+          cp target/release/gear-generator plugins/gear-generator/plugin.json pkg/nccreatecad/plugins/gear-generator/
+          mkdir -p pkg/nccreatecad/plugins/gear-generator/icons
+          cp plugins/gear-generator/icons/*.png pkg/nccreatecad/plugins/gear-generator/icons/
+          tar -C pkg -czf dist/nccreatecad-${{ matrix.name }}.tar.gz nccreatecad
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -89,11 +89,11 @@ jobs:
           mkdir dist
           $zip = Join-Path $PWD 'zip'
           New-Item -ItemType Directory -Force -Path "$zip\plugins\gear-generator" | Out-Null
-          Copy-Item target/release/mendy-cad.exe $zip
+          Copy-Item target/release/nccreatecad.exe $zip
           Copy-Item target/release/gear-generator.exe, plugins/gear-generator/plugin.json "$zip\plugins\gear-generator"
           New-Item -ItemType Directory -Force -Path "$zip\plugins\gear-generator\icons" | Out-Null
           Copy-Item plugins/gear-generator/icons/*.png "$zip\plugins\gear-generator\icons"
-          Compress-Archive -Path "$zip\*" -DestinationPath dist/mendy-cad-${{ matrix.name }}.zip
+          Compress-Archive -Path "$zip\*" -DestinationPath dist/nccreatecad-${{ matrix.name }}.zip
 
       - name: Installer (Windows)
         if: runner.os == 'Windows'
@@ -102,7 +102,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $pkg = Join-Path $PWD 'pkg'
           New-Item -ItemType Directory -Force -Path $pkg | Out-Null
-          Copy-Item -Path (Join-Path $PWD 'target\release\mendy-cad.exe') -Destination (Join-Path $pkg 'mendy-cad.exe')
+          Copy-Item -Path (Join-Path $PWD 'target\release\nccreatecad.exe') -Destination (Join-Path $pkg 'nccreatecad.exe')
           # The Visual C++ runtime goes beside the program.
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
@@ -115,19 +115,19 @@ jobs:
           Copy-Item plugins/gear-generator/icons/*.png "$pkg\plugins\gear-generator\icons"
           foreach ($n in 'msvcp140', 'msvcp140_1', 'msvcp140_2', 'vcruntime140', 'vcruntime140_1') { Copy-Item -Path "$($crt.FullName)\$n.dll" -Destination $pkg }
           Get-ChildItem $pkg | Format-Table Name, Length
-          if (-not (Test-Path (Join-Path $pkg 'mendy-cad.exe'))) { throw "mendy-cad.exe is not in $pkg." }
+          if (-not (Test-Path (Join-Path $pkg 'nccreatecad.exe'))) { throw "nccreatecad.exe is not in $pkg." }
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
           # Made where the script is, so that its paths are found.
-          & $nsis -V2 "-DVERSION=$version" "-DSOURCE=$pkg" "-DOUT=$PWD\dist\mendy-cad-${{ matrix.name }}-setup.exe" packaging\windows\mendy-cad.nsi
+          & $nsis -V2 "-DVERSION=$version" "-DSOURCE=$pkg" "-DOUT=$PWD\dist\nccreatecad-${{ matrix.name }}-setup.exe" packaging\windows\nccreatecad.nsi
           if ($LASTEXITCODE) { throw 'makensis failed.' }
 
       # Only by hand: installs it, and asks Windows for the picture of a file.
       - name: Test the pictures in Explorer
         if: ${{ runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
-        run: packaging/windows/test-thumbnails.ps1 (Resolve-Path dist/mendy-cad-${{ matrix.name }}-setup.exe)
+        run: packaging/windows/test-thumbnails.ps1 (Resolve-Path dist/nccreatecad-${{ matrix.name }}-setup.exe)
 
       # Straight onto the release: no artifact, so nothing fills the
       # storage of Actions (0.5 GB).

@@ -80,11 +80,11 @@ pub fn asks(m: &Manifest) -> Vec<Ask> {
     formats.sort();
     formats.dedup();
     if !formats.is_empty() {
-        ask("Reads the model", format!("Mendy writes it as {} for the program.", formats.join(", ")));
+        ask("Reads the model", format!("ncCreateCAD writes it as {} for the program.", formats.join(", ")));
     }
     let edits: Vec<&str> = m.commands.iter().filter(|c| c.edits).map(|c| c.title.as_str()).chain(m.panels.iter().filter(|p| p.edits).map(|p| p.title.as_str())).collect();
     if !edits.is_empty() {
-        ask("Changes the open part", format!("{}: with Mendy's modelling commands, one step to undo.", edits.join(", ")));
+        ask("Changes the open part", format!("{}: with ncCreateCAD's modelling commands, one step to undo.", edits.join(", ")));
     }
     if !m.commands.is_empty() {
         ask("Makes parts and files", "Its answers may open new parts and write files in a folder of its own.".into());
@@ -175,7 +175,7 @@ pub fn review(ui: &mut egui::Ui, m: &Manifest) {
         }
     });
     ui.add_space(4.0);
-    ui.label(egui::RichText::new("A plugin is a program of its own. Mendy shows what it asks for, but cannot stop it doing more: only allow plugins you trust.").weak().size(11.0));
+    ui.label(egui::RichText::new("A plugin is a program of its own. ncCreateCAD shows what it asks for, but cannot stop it doing more: only allow plugins you trust.").weak().size(11.0));
 }
 
 /// What was being done when it was asked about: done once it is allowed.

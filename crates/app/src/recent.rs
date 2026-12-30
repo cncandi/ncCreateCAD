@@ -89,12 +89,12 @@ pub fn dir() -> Option<PathBuf> {
     }
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
-        return Some(var("APPDATA")?.join("Mendy CAD"));
+        return Some(var("APPDATA")?.join("ncCreateCAD"));
     }
     if cfg!(target_os = "macos") {
-        return Some(var("HOME")?.join("Library/Application Support/Mendy CAD"));
+        return Some(var("HOME")?.join("Library/Application Support/ncCreateCAD"));
     }
-    var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share"))).map(|d| d.join("mendy-cad"))
+    var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share"))).map(|d| d.join("nccreatecad"))
 }
 
 fn now() -> f64 {

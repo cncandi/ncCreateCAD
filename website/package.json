@@ -1,5 +1,5 @@
 {
-  "name": "mendy-cad-website",
+  "name": "nccreatecad-website",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.12.0" },

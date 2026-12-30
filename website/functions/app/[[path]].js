@@ -1,10 +1,10 @@
-// /app/: Mendy CAD in the browser.
+// /app/: ncCreateCAD in the browser.
 // Its files are not part of this site. GitHub Actions builds them with each
 // release (.github/workflows/web.yml) and puts them on the branch web-app;
 // they are fetched from there and kept in Cloudflare's cache. So a release
 // shows up here without building the site again.
 
-const SOURCE = 'https://raw.githubusercontent.com/mendylivium/MendyCAD/web-app/'
+const SOURCE = 'https://raw.githubusercontent.com/cncandi/ncCreateCAD/web-app/'
 
 const TYPES = {
   html: 'text/html; charset=utf-8',

@@ -681,7 +681,7 @@ pub fn pdf(cad: &Cad, only: Option<usize>) -> Result<Vec<u8>, String> {
     let n = l.len();
     for (i, (p, _)) in l.iter_mut().enumerate() {
         let mut say = |x: f64, text: String, align: f64| p.prims.push(Prim::Text { at: DVec2::new(x, 8.0), height: 2.0, text, angle: 0.0, align, color: GRAY });
-        say(EDGE, format!("Mendy CAD {}, {}", env!("CARGO_PKG_VERSION"), crate::platform::today()), 0.0);
+        say(EDGE, format!("ncCreateCAD {}, {}", env!("CARGO_PKG_VERSION"), crate::platform::today()), 0.0);
         say(SIZE.x - EDGE, format!("Page {} of {n}", i + 1), 1.0);
     }
     Ok(plot::pdf_with(&l))

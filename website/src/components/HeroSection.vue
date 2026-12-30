@@ -11,7 +11,7 @@ const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.use
       <div>
         <h1 class="text-[clamp(2.6rem,1.6rem+4vw,4.4rem)]"><span class="block">Design freely.</span> <span class="block">Build precisely.</span></h1>
         <p class="mt-5 max-w-[46ch] text-lg leading-relaxed">
-          Mendy CAD is a parametric 3D CAD program for Windows, Linux and the browser. Parts, assemblies, drawings, motion studies and renders stay tied to their dimensions, so any of them can change later.
+          ncCreateCAD is a parametric 3D CAD program for Windows, Linux and the browser. Parts, assemblies, drawings, motion studies and renders stay tied to their dimensions, so any of them can change later.
         </p>
         <div class="mt-7 flex flex-wrap gap-3">
           <a :href="WINDOWS" class="btn btn-lg" :class="linux ? 'btn-outline' : 'btn-primary order-first'">Download for Windows</a>
@@ -20,7 +20,7 @@ const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.use
         </div>
         <p class="mt-4">Version {{ VERSION }}. Free and open source, with no account and no subscription.</p>
       </div>
-      <ClipVideo id="hero-helmet-hook" eager :width="1280" :height="774" label="Mendy CAD modelling a helmet wall hook: a dimensioned plate is extruded, a hook profile with sketch fillets is extruded from its middle, the plate's face is filleted and two screw holes are cut through" />
+      <ClipVideo id="hero-helmet-hook" eager :width="1280" :height="774" label="ncCreateCAD modelling a helmet wall hook: a dimensioned plate is extruded, a hook profile with sketch fillets is extruded from its middle, the plate's face is filleted and two screw holes are cut through" />
     </div>
   </section>
 </template>

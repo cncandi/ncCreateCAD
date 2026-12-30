@@ -1,9 +1,9 @@
 ---
 name: mendy-sheetmetal
-description: Use when building or changing a sheet metal part in Mendy CAD (brackets, covers, chassis, enclosures bent from one sheet): base flange, edge flanges and hems, miter flanges, sketched bends, jogs, forms, converting a shelled solid, and the flat pattern as DXF.
+description: Use when building or changing a sheet metal part in ncCreateCAD (brackets, covers, chassis, enclosures bent from one sheet): base flange, edge flanges and hems, miter flanges, sketched bends, jogs, forms, converting a shelled solid, and the flat pattern as DXF.
 ---
 
-# Sheet metal in Mendy CAD
+# Sheet metal in ncCreateCAD
 
 A sheet metal part is one sheet of one thickness, cut flat and bent. Every feature keeps that: plan the part as a base and the flanges bent from its edges, with one thickness, one bend radius and one K-factor, so the flat pattern comes out right.
 

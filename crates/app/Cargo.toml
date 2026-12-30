@@ -2,14 +2,20 @@
 name = "mendy-cad"
 version.workspace = true
 edition.workspace = true
-# `cargo run` starts Mendy CAD; the Gear Generator below is built with it.
-default-run = "mendy-cad"
+# `cargo run` starts ncCreateCAD; the Gear Generator below is built with it.
+default-run = "nccreatecad"
 
 # The program is a library too, for the browser version in web/.
 [lib]
 name = "mendy_app"
 
-# The Gear Generator plugin's program, built beside Mendy CAD so that
+# The program. The package keeps its first name, so that changes of Mendy CAD
+# can still be merged.
+[[bin]]
+name = "nccreatecad"
+path = "src/main.rs"
+
+# The Gear Generator plugin's program, built beside ncCreateCAD so that
 # `cargo run` has it (its code is in plugins/gear-generator).
 [[bin]]
 name = "gear-generator"

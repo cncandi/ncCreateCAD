@@ -1,4 +1,4 @@
-# Mendy CAD modeling: reference
+# ncCreateCAD modeling: reference
 
 The command shapes, axes, picking rules, a worked example, the traps and what errors mean. With this you rarely need `describe_command`. Assemblies, drawings, sheet metal and 3D printing have skills of their own.
 

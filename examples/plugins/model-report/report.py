@@ -1,4 +1,4 @@
-"""Model Report: an example Mendy CAD plugin.
+"""Model Report: an example ncCreateCAD plugin.
 
 Mendy sends one line of JSON on stdin, with "input", the model as an STL
 file in millimetres, and "work_dir", a folder for the files it makes.

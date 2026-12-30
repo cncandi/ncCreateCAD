@@ -77,7 +77,7 @@ const MOST_LINE: u64 = 32 << 20;
 fn agent(wait: u64) -> ureq::Agent {
     let s = |n| Some(Duration::from_secs(n));
     // No redirects: they would take the key along.
-    ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).timeout_connect(s(20)).timeout_per_read(s(wait)).timeout_per_write(s(60)).user_agent("mendy-cad").build().new_agent()
+    ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).timeout_connect(s(20)).timeout_per_read(s(wait)).timeout_per_write(s(60)).user_agent("nccreatecad").build().new_agent()
 }
 
 /// Models of before this API was as it is now do not know all of it.

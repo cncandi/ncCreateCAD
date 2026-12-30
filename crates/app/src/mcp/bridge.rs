@@ -39,18 +39,18 @@ fn connect() -> Option<Link> {
 /// The window that is open, or a new one.
 fn reach() -> Result<Link, String> {
     if for_chat() {
-        return connect().ok_or_else(|| "Mendy CAD's chat cannot be reached: it was closed, or its chat was stopped.".to_string());
+        return connect().ok_or_else(|| "ncCreateCAD's chat cannot be reached: it was closed, or its chat was stopped.".to_string());
     }
     // Off is off: no window of its own either.
     if !allowed() {
-        return Err("AI access is turned off. The user can turn it on in Mendy CAD: Tools > AI Access (MCP). Ask them to.".into());
+        return Err("AI access is turned off. The user can turn it on in ncCreateCAD: Tools > AI Access (MCP). Ask them to.".into());
     }
     if let Some(l) = connect() {
         return Ok(l);
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let nothing = std::process::Stdio::null;
-    std::process::Command::new(exe).stdin(nothing()).stdout(nothing()).stderr(nothing()).spawn().map_err(|e| format!("Mendy CAD could not be started: {e}"))?;
+    std::process::Command::new(exe).stdin(nothing()).stdout(nothing()).stderr(nothing()).spawn().map_err(|e| format!("ncCreateCAD could not be started: {e}"))?;
     let began = Instant::now();
     while began.elapsed() < Duration::from_secs(40) {
         std::thread::sleep(Duration::from_millis(150));
@@ -58,7 +58,7 @@ fn reach() -> Result<Link, String> {
             return Ok(l);
         }
     }
-    Err("Mendy CAD was started, but cannot be reached.".into())
+    Err("ncCreateCAD was started, but cannot be reached.".into())
 }
 
 fn ask(link: &mut Link, tool: &str, args: &Value) -> Option<Value> {
@@ -89,7 +89,7 @@ fn call(link: &mut Option<Link>, tool: &str, args: &Value) -> Value {
     if old && tools::only_reads(tool) {
         return call(link, tool, args);
     }
-    failure("The connection to Mendy CAD was lost. Look at its state before going on.")
+    failure("The connection to ncCreateCAD was lost. Look at its state before going on.")
 }
 
 /// The answer to a message, if it wants one.
@@ -104,7 +104,7 @@ fn answer(m: &Value, mut run: impl FnMut(&str, &Value) -> Value) -> Option<Value
             json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "mendy-cad", "title": "Mendy CAD", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "nccreatecad", "title": "ncCreateCAD", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": super::instructions(),
             })
         }

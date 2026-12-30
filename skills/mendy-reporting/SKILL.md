@@ -1,13 +1,13 @@
 ---
 name: mendy-reporting
-description: Use when something goes wrong in Mendy CAD (a crash, a command that fails when it should work, a wrong shape or number, a hang, a picture that looks wrong): reproduce it in a new document, cut it down to the fewest steps, and write a bug report the user can send.
+description: Use when something goes wrong in ncCreateCAD (a crash, a command that fails when it should work, a wrong shape or number, a hang, a picture that looks wrong): reproduce it in a new document, cut it down to the fewest steps, and write a bug report the user can send.
 ---
 
-# Reporting a problem in Mendy CAD
+# Reporting a problem in ncCreateCAD
 
 A good report lets the developer see the problem in a minute: the fewest steps that show it, what was expected, and what happened instead. Write it for the user to send; do not send it yourself.
 
-## 1. Make sure it is a problem of Mendy CAD
+## 1. Make sure it is a problem of ncCreateCAD
 
 - Read the error and the skill for that work (`mendy-modeling`, `mendy-assembly`...). Many failures are a pick point off the model, a cut going the wrong way, or a sketch on the Top plane with the sign of y wrong.
 - Try the step once more, corrected. If the corrected step works, there is nothing to report: say what was wrong.
@@ -29,7 +29,7 @@ Use this form, filled in:
 ````text
 Title: <what fails, in a few words: "Fillet of a cylinder edge after a shell fails">
 
-Mendy CAD version: <from the title bar, like 0.12.7>
+ncCreateCAD version: <from the title bar, like 0.12.7>
 System: <Windows 11 / Ubuntu 24.04 / macOS 15 / web>
 
 Steps (paste into the AI chat, or run with batch):
@@ -52,4 +52,4 @@ Notes: <what you tried: "works with radius 1.9, fails from 2.0"; "works without 
 
 ## 5. Hand it over
 
-Give the report to the user, and say where it goes: the issues page of the Mendy CAD repository on GitHub. Say also what still works around the problem, so they can go on with their part.
+Give the report to the user, and say where it goes: the issues page of the ncCreateCAD repository on GitHub. Say also what still works around the problem, so they can go on with their part.

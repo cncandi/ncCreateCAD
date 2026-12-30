@@ -2232,7 +2232,7 @@ fn save_external(cad: &mut Cad, comp: u32) {
     let Some(asm) = cad.asm.as_ref() else { return };
     let Some(part) = asm.a.comp(comp).map(|c| c.part) else { return };
     let Some(slot) = asm.a.slot(part) else { return };
-    let Some(path) = platform::save_path("Mendy CAD Part", mendy_document::files::PART, &slot.doc.name) else { return };
+    let Some(path) = platform::save_path("ncCreateCAD Part", mendy_document::files::PART, &slot.doc.name) else { return };
     let mut doc = (*slot.doc).clone();
     if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
         doc.name = stem.to_string();
@@ -2340,7 +2340,7 @@ fn make_independent(cad: &mut Cad, comp: u32) {
     let path = if platform::WEB {
         None
     } else {
-        let Some(path) = platform::save_path("Mendy CAD Part", mendy_document::files::PART, &doc.name) else { return };
+        let Some(path) = platform::save_path("ncCreateCAD Part", mendy_document::files::PART, &doc.name) else { return };
         if slot.path.as_deref() == Some(path_text(&path).as_str()) {
             cad.set_status("That is the file it uses now: give the copy another name.");
             return;
@@ -2889,7 +2889,7 @@ pub fn save(cad: &mut Cad, save_as: bool) {
         let path = match (&cad.path, save_as) {
             (Some(p), false) => p.clone(),
             _ => {
-                let Some(p) = platform::save_path("Mendy CAD Assembly", EXT, &asm.a.name) else { return };
+                let Some(p) = platform::save_path("ncCreateCAD Assembly", EXT, &asm.a.name) else { return };
                 p
             }
         };

@@ -1,9 +1,9 @@
 ---
 name: mendy-editing
-description: Use when changing, fixing or extending a part that already exists in Mendy CAD: new sizes, a feature that fails or is wrong, a feature added in the middle, sizes that should follow variables, versions of a part (configurations), or what the user has selected.
+description: Use when changing, fixing or extending a part that already exists in ncCreateCAD: new sizes, a feature that fails or is wrong, a feature added in the middle, sizes that should follow variables, versions of a part (configurations), or what the user has selected.
 ---
 
-# Changing a part in Mendy CAD
+# Changing a part in ncCreateCAD
 
 An existing part carries the intent of whoever built it. Change the feature that holds the size, keep the rest, and check that what depends on it still builds.
 
@@ -13,7 +13,7 @@ An existing part carries the intent of whoever built it. Change the feature that
 2. `list_equations`: the global variables and the dimensions they drive. A size that comes from a variable is changed there, not in the feature.
 3. `get_feature {"name": ...}`: every parameter of one feature, as `edit_feature` takes them. For a sketch: its points, entities and relations, with their numbers.
 4. `list_dimensions`: every dimension, like `D1@Sketch1`, with its value.
-5. When the user says "this" or "the selected", read the `[Selected in Mendy CAD now: ...]` line at the end of a reply, or `user_selection` in `get_state`.
+5. When the user says "this" or "the selected", read the `[Selected in ncCreateCAD now: ...]` line at the end of a reply, or `user_selection` in `get_state`.
 
 Do not guess the structure from the picture: read it.
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Mendy CAD" width="760">
+  <img src="docs/images/banner.png" alt="ncCreateCAD" width="760">
 </p>
 
 <p align="center">
@@ -8,18 +8,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mendylivium/MendyCAD/releases/latest"><b>Download</b></a> ·
-  <a href="https://cad.mendyfi.site/app/">Try in the browser (Beta)</a> ·
+  <a href="https://github.com/cncandi/ncCreateCAD/releases/latest"><b>Download</b></a> ·
   <a href="#showcase">Showcase</a> ·
   <a href="#features">Features</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="#help-with-the-development">Donate</a> ·
+  <a href="#help-with-the-development">Support</a> ·
   <a href="#independence-and-trademarks">Independence</a>
 </p>
 
+> **ncCreateCAD is a changed version of [Mendy CAD](https://github.com/mendylivium/MendyCAD)** by mendylivium,
+> made from its version 0.20.2 on 30 December 2026. It has its own name, logo,
+> updates and plugin catalog. Questions about ncCreateCAD belong here, not to the
+> original project.
+
 ---
 
-Mendy CAD lets you draw a constrained sketch, turn it into a solid, and go back
+ncCreateCAD lets you draw a constrained sketch, turn it into a solid, and go back
 to change any dimension later. Put parts together in an assembly, make them move,
 and make drawings of them. If you have used SolidWorks, the workflow will
 feel familiar: a feature tree, a PropertyManager, smart dimensions and the same
@@ -27,7 +31,7 @@ mouse and keyboard habits.
 
 ![A planetary gear turning in a motion study](docs/images/hero.webp)
 
-> **Early software.** Mendy CAD is at version 0.12. Save often, and keep a STEP
+> **Early software.** ncCreateCAD is at version 0.12. Save often, and keep a STEP
 > export of anything important.
 
 ## Showcase
@@ -113,7 +117,7 @@ your Claude subscription through Claude Code, or with your own API key.
 A built-in MCP server lets Claude Code, Claude Desktop, Cursor and other AI
 programs work in the open window, if you allow it. Nine skills teach them how
 to model, change, check, assemble, simulate, draw, bend sheet metal and print with
-Mendy CAD (Help → AI Skills). The skills are in [`skills`](skills).
+ncCreateCAD (Help → AI Skills). The skills are in [`skills`](skills).
 
 ![The skills in the AI Access window](docs/images/skills.webp)
 
@@ -152,7 +156,7 @@ were built through the MCP commands by the programs in
 | **3D printing** | Opens the part, the bodies or components picked, or the assembly without its screws in Bambu Studio, OrcaSlicer, Prusa EasyPrint or another slicer you choose; STL and 3MF |
 | **Plugins** | Programs that add commands, such as the included Gear Generator; more from the plugin catalog under Options |
 | **AI assistant** | Chat beside the model: say what to build, and it does it. With Claude Code (your Claude subscription), or your own API key for Claude, ChatGPT, Gemini, OpenRouter or a local model (Ollama). Right-click a face, edge, feature or component to attach a comment for it; attach pictures and text files |
-| **AI access** | A built-in MCP server lets Claude and other AI programs build models in the open window, if you allow it (Tools → AI Access), with skills that teach them Mendy CAD |
+| **AI access** | A built-in MCP server lets Claude and other AI programs build models in the open window, if you allow it (Tools → AI Access), with skills that teach them ncCreateCAD |
 | **Preferences** | System Options and Document Properties: units (MMGS, CGS, MKS, IPS or custom) for each document, colors, light or dark theme, floor grid and view cube, a View Selector around the model (Space), background, graphics, mouse, sketch and drawing defaults; a user profile for each person at the computer; type any unit anywhere (1in, 3/8", 2.5cm) |
 | **Import** | STEP, BREP, STL, OBJ and 3MF as solids; meshes converted into real faces (Convert Mesh); DXF as a sketch; DWG where LibreDWG or the ODA File Converter is installed |
 | **Files** | Native `.mcpart` parts, `.mcasm` assemblies and `.mcdrw` drawings, in tabs; PDF and DXF of drawings; STEP, STL, OBJ, 3MF and IFC export, including one STL per body |
@@ -177,32 +181,32 @@ the chuck of a rotary axis, nor the table of a 5 axis machine. IGES files are no
 
 ## Install
 
-1. Get the latest archive from [Releases](https://github.com/mendylivium/MendyCAD/releases/latest):
-   - **Windows:** `mendy-cad-windows-x64-setup.exe` (or the `.zip`, to run it without installing)
-   - **Linux:** `mendy-cad-linux-x64.tar.gz`
+1. Get the latest archive from [Releases](https://github.com/cncandi/ncCreateCAD/releases/latest):
+   - **Windows:** `nccreatecad-windows-x64-setup.exe` (or the `.zip`, to run it without installing)
+   - **Linux:** `nccreatecad-linux-x64.tar.gz`
 2. On Windows, run the installer. It needs no administrator, opens `.mcpart`,
    `.mcasm` and `.mcdrw` files by double-click, and shows them with a picture
    of the model in Explorer. Windows may warn about a program it does not know. On
    Linux, extract the archive.
 
-On Linux, the included script adds Mendy CAD and its icon to the applications
+On Linux, the included script adds ncCreateCAD and its icon to the applications
 menu, opens `.mcpart`, `.mcasm` and `.mcdrw` files by double-click, and shows
 them with a picture of the model in file managers such as GNOME Files:
 
 ```bash
-tar -xzf mendy-cad-linux-x64.tar.gz
-./mendy-cad/install.sh
+tar -xzf nccreatecad-linux-x64.tar.gz
+./nccreatecad/install.sh
 ```
 
 A file saved before version 0.14.7, or in the browser version, gets its picture when
-it is opened. For whole folders at once: `mendy-cad --pictures <files or folders>`.
+it is opened. For whole folders at once: `nccreatecad --pictures <files or folders>`.
 
-To undo it, run `./mendy-cad/install.sh --remove`. You can also run
-`./mendy-cad/mendy-cad` without installing.
+To undo it, run `./nccreatecad/install.sh --remove`. You can also run
+`./nccreatecad/nccreatecad` without installing.
 
 ### In the browser (Beta)
 
-[cad.mendyfi.site/app](https://cad.mendyfi.site/app/) runs Mendy CAD in
+The browser version runs ncCreateCAD in
 Chrome, Edge, Firefox or Safari, with nothing to install. It runs on your
 computer, and nothing is uploaded. Save keeps parts, assemblies and drawings in
 the browser, where Open finds them again; File > Download a Copy saves one as a
@@ -243,8 +247,8 @@ sudo apt-get install g++ pkg-config libasound2-dev libudev-dev libwayland-dev li
 Then:
 
 ```bash
-git clone https://github.com/mendylivium/MendyCAD.git
-cd MendyCAD
+git clone https://github.com/cncandi/ncCreateCAD.git
+cd ncCreateCAD
 cargo run --release
 ```
 
@@ -287,27 +291,25 @@ Cloudflare Pages.
 
 ## Help with the development
 
-If you like using Mendy CAD, you can help its development by
-[donating on Ko-fi](https://ko-fi.com/mendyliv). Donations go into new features
-and fixes for everyone who uses it. Bug reports and ideas are just as welcome.
+ncCreateCAD is based on Mendy CAD. The Support button and
+[Ko-fi](https://ko-fi.com/mendyliv) go to the developer of Mendy CAD, not to the
+makers of ncCreateCAD.
 
 ## Bug reports and ideas
 
-[Issues](https://github.com/mendylivium/MendyCAD/issues) are open to everyone: bugs,
+[Issues](https://github.com/cncandi/ncCreateCAD/issues) are open to everyone: bugs,
 questions, and features that you miss. For a bug, it helps to say
 
 - the version (the number at the top right of the window) and your system,
 - what you did, what happened, and what you expected,
 - if you can, a screenshot and the file it happens with.
 
-**Pull requests are not accepted**, and are closed without a review, so please do not
-spend your time on one. Open an issue instead, and describe what is wrong or what you
-would like. You are free to change your own copy, and to share it, as the
-[license](#license) says.
+You are free to change your own copy, and to share it, as the [license](#license)
+says.
 
 ## Independence and trademarks
 
-Mendy CAD is a clean-room project made by a SolidWorks enthusiast who wanted a
+Mendy CAD, which ncCreateCAD is based on, is a clean-room project made by a SolidWorks enthusiast who wanted a
 familiar way of modeling in an open-source program.
 
 - **It is not a copy of SolidWorks.** The workflow is inspired by using
@@ -315,16 +317,17 @@ familiar way of modeling in an open-source program.
 - **No SolidWorks material is used.** It contains no SolidWorks source code,
   binaries or artwork, and nothing was decompiled or reverse engineered to make
   it. The logo and icons are its own.
-- **It has its own file format.** Mendy CAD does not read or write SolidWorks
+- **It has its own file format.** ncCreateCAD does not read or write SolidWorks
   files. Exchange geometry through STEP or STL.
 
-Mendy CAD is not affiliated with, endorsed by or sponsored by Dassault Systèmes.
+ncCreateCAD is not affiliated with, endorsed by or sponsored by Dassault Systèmes.
 SOLIDWORKS is a registered trademark of Dassault Systèmes SolidWorks
 Corporation. The name is used here only to describe the inspiration for the
 workflow.
 
 ## License
 
-Mendy CAD is licensed under the [GNU General Public License v3.0](LICENSE.txt).
+ncCreateCAD is licensed under the [GNU General Public License v3.0](LICENSE.txt).
+Copyright of the original: mendylivium. Changes since 30 December 2026: cncandi.
 cadrum is licensed under [MIT](vendor/cadrum/LICENSE). Compiled binaries include
 OpenCASCADE Technology, which is licensed under the LGPL 2.1 with an exception.

@@ -669,7 +669,7 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
                         cad.shortcuts = true;
                         ui.close();
                     }
-                    if crate::icons::menu_item(ui, "About Mendy CAD...").clicked() {
+                    if crate::icons::menu_item(ui, "About ncCreateCAD...").clicked() {
                         cad.about = true;
                         ui.close();
                     }
@@ -1350,7 +1350,7 @@ fn hint(cad: &Cad) -> String {
     if let Some(pm) = &cad.pm {
         return format!("{}: set the parameters and click OK.", pm.cmd.title());
     }
-    "Mendy CAD — middle-drag to rotate, Ctrl+middle-drag to pan, wheel to zoom.".into()
+    "ncCreateCAD — middle-drag to rotate, Ctrl+middle-drag to pan, wheel to zoom.".into()
 }
 
 // ---------------------------------------------------------------------

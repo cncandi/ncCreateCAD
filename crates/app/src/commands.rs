@@ -1997,7 +1997,7 @@ pub fn save_doc(cad: &mut Cad, save_as: bool) {
     let path = match (&cad.path, save_as) {
         (Some(p), false) => p.clone(),
         _ => {
-            let Some(p) = platform::save_path("Mendy CAD Part", mendy_document::files::PART, &cad.doc.name) else { return };
+            let Some(p) = platform::save_path("ncCreateCAD Part", mendy_document::files::PART, &cad.doc.name) else { return };
             p
         }
     };
@@ -2109,7 +2109,7 @@ pub fn ifc_text(cad: &Cad, kernel: &mendy_kernel::Kernel, only: Option<&[usize]>
         })
         .collect::<Vec<_>>();
     let secs = platform::unix_secs().max(0.0) as u64;
-    let name = if cad.doc.name.trim().is_empty() { "Mendy CAD model" } else { cad.doc.name.as_str() };
+    let name = if cad.doc.name.trim().is_empty() { "ncCreateCAD model" } else { cad.doc.name.as_str() };
     Ok(ifc(name, &bodies, secs, env!("CARGO_PKG_VERSION")))
 }
 

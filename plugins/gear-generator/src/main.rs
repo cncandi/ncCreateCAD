@@ -10,7 +10,7 @@ fn main() {
             println!("{}", serde_json::json!({ "progress": 0.2, "message": "Working out the teeth" }));
             mendy_gear_generator::answer(&request)
         }
-        Err(e) => serde_json::json!({ "error": format!("Mendy sent something that is not JSON: {e}") }),
+        Err(e) => serde_json::json!({ "error": format!("ncCreateCAD sent something that is not JSON: {e}") }),
     };
     let mut o = std::io::stdout().lock();
     let _ = writeln!(o, "{out}");

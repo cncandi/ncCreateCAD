@@ -56,7 +56,7 @@ pub fn button(ui: &mut egui::Ui, cad: &mut Cad, r: egui::Rect) {
     cup(ui.painter(), pos2(r.left() + 17.0, r.center().y), 18.0, Color32::from_rgb(32, 32, 32));
     let h = label.size().y;
     ui.painter().galley(pos2(r.left() + 31.0, r.center().y - h / 2.0), label, Color32::from_rgb(40, 44, 52));
-    if resp.on_hover_text("Support Mendy CAD on Ko-fi").clicked() {
+    if resp.on_hover_text("Support Mendy CAD, which ncCreateCAD is based on").clicked() {
         cad.donate = true;
         cad.donate_qr = false;
     }
@@ -75,7 +75,7 @@ pub fn window(ctx: &egui::Context, cad: &mut Cad) {
 /// The way most give: as wide as the window, with the cup before its words.
 fn kofi(ui: &mut egui::Ui) -> bool {
     let resp = ui.add(egui::Button::new("").fill(Color32::from_rgb(0, 102, 204)).corner_radius(6.0).min_size(vec2(ui.available_width(), 46.0)));
-    let text = ui.painter().layout_no_wrap("Support Development on Ko-fi".into(), FontId::proportional(16.0), Color32::WHITE);
+    let text = ui.painter().layout_no_wrap("Support Mendy CAD on Ko-fi".into(), FontId::proportional(16.0), Color32::WHITE);
     let (cup_w, gap) = (26.0, 12.0);
     let left = resp.rect.center().x - (cup_w + gap + text.size().x) / 2.0;
     let y = resp.rect.center().y;
@@ -93,12 +93,12 @@ fn choice(ctx: &egui::Context, cad: &mut Cad) -> bool {
             cup(ui.painter(), r.center() - vec2(1.0, 0.0), 38.0, Color32::from_rgb(32, 32, 32));
             ui.add_space(10.0);
             ui.vertical(|ui| {
-                ui.add(egui::Label::new(RichText::new("Support the development of Mendy CAD").size(16.0).strong()).wrap());
-                ui.add(egui::Label::new("If you like using Mendy CAD, you can support its development, or just buy me a coffee to keep me going on the next feature.").wrap());
+                ui.add(egui::Label::new(RichText::new("Support Mendy CAD, the original project").size(16.0).strong()).wrap());
+                ui.add(egui::Label::new("ncCreateCAD is based on Mendy CAD. What you give here goes to the developer of Mendy CAD, not to the makers of ncCreateCAD.").wrap());
             });
         });
         ui.add_space(4.0);
-        ui.add(egui::Label::new("Supporting is entirely up to you. Mendy CAD is free and open source, with no subscription. Thank you!").wrap());
+        ui.add(egui::Label::new("Supporting is entirely up to you. ncCreateCAD is free and open source, with no subscription. Thank you!").wrap());
         ui.add_space(12.0);
         go = kofi(ui);
         ui.add_space(4.0);

@@ -419,7 +419,7 @@ fn one(job: &Job, paths: &[Path], name: &str, tilt: Option<[f64; 2]>, lathe: boo
         o.s.push_str("%\nO0001\n");
     }
     o.say(&format!("{name} - {}", s.name));
-    o.say("EXPERIMENTAL: MADE BY MENDY CAD. CHECK IT AND RUN IT IN THE AIR FIRST");
+    o.say("EXPERIMENTAL: MADE BY NCCREATECAD. CHECK IT AND RUN IT IN THE AIR FIRST");
     let b = &job.block;
     let u = if m.inch { "IN" } else { "MM" };
     let size = b.hi - b.lo;

@@ -110,7 +110,7 @@ pub fn check() -> (bool, String, BuildOutput) {
         }), simulation()].map(|r| (name, r)));
     }
     let ok = report.iter().all(|r| r.1.is_ok());
-    let mut text = String::from(if ok { "Mendy CAD kernel test: PASSED" } else { "Mendy CAD kernel test: FAILED" });
+    let mut text = String::from(if ok { "ncCreateCAD kernel test: PASSED" } else { "ncCreateCAD kernel test: FAILED" });
     for (name, r) in report {
         text += &match r {
             Ok(s) => format!("\nOK    {name}: {s}"),

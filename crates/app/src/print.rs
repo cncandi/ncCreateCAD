@@ -374,7 +374,7 @@ fn send(cad: &Cad, kernel: &mendy_kernel::Kernel, sources: &[Source], to: Slicer
     }
     let program = found.ok_or_else(|| format!("{} was not found on this computer.", to.name()))?;
     // (A folder of its own for each, as another may still be reading the last.)
-    let dir = std::env::temp_dir().join(format!("mendy-cad-slicer-{}-{}", std::process::id(), (platform::unix_secs() * 1000.0) as u64));
+    let dir = std::env::temp_dir().join(format!("nccreatecad-slicer-{}-{}", std::process::id(), (platform::unix_secs() * 1000.0) as u64));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let p = dir.join(format!("{name}.3mf"));
     write(&p)?;

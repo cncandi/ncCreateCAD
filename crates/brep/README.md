@@ -2,7 +2,7 @@
 
 A solid modelling kernel in plain Rust: exact boundary representation, without
 C++ and without `unsafe`. It is being written for
-[Mendy CAD](https://github.com/mendylivium/MendyCAD), on Windows, Linux and in
+[ncCreateCAD](https://github.com/cncandi/ncCreateCAD), on Windows, Linux and in
 the browser, and still being worked on.
 
 A solid is its exact faces, edges and vertices. A hole is a cylinder, not a
@@ -81,7 +81,7 @@ was done to it, is the best help.
 
 ## Where it is developed
 
-In the repository of Mendy CAD, under `crates/brep`; this repository has the
+In the repository of ncCreateCAD, under `crates/brep`; this repository has the
 same source on its own.
 
 ## License

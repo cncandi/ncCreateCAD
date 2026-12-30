@@ -1,6 +1,6 @@
 {
-  "name": "Mendy CAD",
-  "short_name": "Mendy CAD",
+  "name": "ncCreateCAD",
+  "short_name": "ncCreateCAD",
   "description": "Parametric parts, assemblies and drawings in the browser.",
   "start_url": "./",
   "scope": "./",
