@@ -1,5 +1,5 @@
-//! Beside the window buttons: Search Commands, Report a Bug, and whether a
-//! newer version is out.
+//! Beside the window buttons: Search Commands, and whether a newer version is
+//! out.
 
 use std::sync::Mutex;
 
@@ -10,7 +10,6 @@ use crate::state::Cad;
 
 const INK: Color32 = Color32::from_rgb(60, 60, 60);
 const BLUE: Color32 = Color32::from_rgb(0, 102, 204);
-const ISSUES: &str = "https://github.com/cncandi/ncCreateCAD/issues/new";
 pub const DOWNLOAD: &str = "https://github.com/cncandi/ncCreateCAD/releases/latest";
 pub const SEARCH_W: f32 = 210.0;
 
@@ -83,8 +82,8 @@ pub fn newer(theirs: &str, ours: &str) -> bool {
     parts(theirs) > parts(ours)
 }
 
-/// Beside the search box: the bug and the version.
-const REST: f32 = 6.0 + 28.0 + 74.0;
+/// Beside the search box: the version.
+const REST: f32 = 6.0 + 74.0;
 
 /// How wide the tools are where there is `room` for them: on a narrow page
 /// (a tablet) the search box gives way, not the version.
@@ -99,17 +98,6 @@ pub fn tools(ui: &mut egui::Ui, cad: &mut Cad, r: egui::Rect) {
     let search = r.width() - REST;
     search_box(ui, cad, row(x, search));
     x += search + 6.0;
-    // Report a bug.
-    let b = row(x, 26.0);
-    let resp = ui.interact(b, egui::Id::new("report_bug"), egui::Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(b, 3.0, Color32::from_rgb(208, 212, 219));
-    }
-    bug(ui.painter(), b.center());
-    if resp.on_hover_text("Report a bug (opens GitHub)").clicked() {
-        ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES));
-    }
-    x += 28.0;
     if crate::platform::WEB {
         // The page is always the version that is out: only which one it is.
         let v = row(x, 70.0);
@@ -161,18 +149,6 @@ pub fn tools(ui: &mut egui::Ui, cad: &mut Cad, r: egui::Rect) {
         if latest() == Latest::Unknown {
             check(true);
         }
-    }
-}
-
-/// A small bug.
-fn bug(p: &egui::Painter, c: egui::Pos2) {
-    let s = Stroke::new(1.3, INK);
-    p.add(egui::Shape::ellipse_stroke(c + vec2(0.0, 1.5), vec2(3.6, 4.8), s));
-    p.circle_stroke(c + vec2(0.0, -4.5), 2.0, s);
-    p.line_segment([c + vec2(0.0, -2.5), c + vec2(0.0, 6.0)], Stroke::new(1.0, INK));
-    for dy in [-1.0, 1.8, 4.6] {
-        p.line_segment([c + vec2(-3.4, dy), c + vec2(-6.5, dy - 1.6)], s);
-        p.line_segment([c + vec2(3.4, dy), c + vec2(6.5, dy - 1.6)], s);
     }
 }
 

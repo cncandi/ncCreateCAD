@@ -12,7 +12,6 @@
   <a href="#showcase">Showcase</a> ·
   <a href="#features">Features</a> ·
   <a href="#build-from-source">Build</a> ·
-  <a href="#help-with-the-development">Support</a> ·
   <a href="#independence-and-trademarks">Independence</a>
 </p>
 
@@ -276,12 +275,6 @@ cargo run --release --no-default-features --features own
 
 The source of the website is in [`website`](website), with how to publish it on
 Cloudflare Pages.
-
-## Help with the development
-
-ncCreateCAD is based on Mendy CAD. The Support button and
-[Ko-fi](https://ko-fi.com/mendyliv) go to the developer of Mendy CAD, not to the
-makers of ncCreateCAD.
 
 ## Bug reports and ideas
 

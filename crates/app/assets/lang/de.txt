@@ -146,7 +146,6 @@ Press the keys...	Tasten drücken...
 Reassign	Neu zuweisen
 Search	Suchen
 Search commands	Befehle suchen
-Support	Unterstützen
 User Profile	Benutzerprofil
 Manage Profiles	Profile verwalten
 Equations	Gleichungen
@@ -1672,14 +1671,7 @@ Restore the original value and exit	Ursprünglichen Wert wiederherstellen und be
 The dimensions of the part are shown: click one to change it. Double-click here to hide them.	Die Bemaßungen des Teils werden angezeigt: zum Ändern anklicken. Hier doppelklicken, um sie auszublenden.
 Double-click to show the dimensions of all the features on the model.	Doppelklicken, um die Bemaßungen aller Features am Modell anzuzeigen.
 Show Feature Dimensions	Feature-Bemaßungen anzeigen
-Support Mendy CAD, which ncCreateCAD is based on	Mendy CAD unterstützen, auf dem ncCreateCAD basiert
-Support Mendy CAD on Ko-fi	Mendy CAD auf Ko-fi unterstützen
-Support Mendy CAD, the original project	Mendy CAD unterstützen, das Originalprojekt
-ncCreateCAD is based on Mendy CAD. What you give here goes to the developer of Mendy CAD, not to the makers of ncCreateCAD.	ncCreateCAD basiert auf Mendy CAD. Was Sie hier geben, geht an den Entwickler von Mendy CAD, nicht an die Hersteller von ncCreateCAD.
 Supporting is entirely up to you. ncCreateCAD is free and open source, with no subscription. Thank you!	Unterstützen ist völlig freiwillig. ncCreateCAD ist kostenlos und quelloffen, ohne Abonnement. Vielen Dank!
-Scan a code with GCash or a bank app	Code mit GCash oder einer Bank-App scannen
-Support with GCash	Mit GCash unterstützen
-Scan this code with GCash, or with any bank app that takes InstaPay.	Diesen Code mit GCash oder einer Bank-App mit InstaPay scannen.
 Thank you for the coffee!	Danke für den Kaffee!
 Double-click to edit the title block	Doppelklicken, um das Schriftfeld zu bearbeiten
 Text. It can show a property of the sheet or the part.	Text. Kann eine Eigenschaft des Blatts oder des Teils anzeigen.
@@ -2812,7 +2804,17 @@ What is not saved will be lost.	Nicht Gespeichertes geht verloren.
 Absorbed	Absorbiert
 Child	Untergeordnet
 Deleted: {}	Gelöscht: {}
-{} {}{} ago	vor {} {}{}
+{} minute ago	vor {} Minute
+{} minutes ago	vor {} Minuten
+{} hour ago	vor {} Stunde
+{} hours ago	vor {} Stunden
+{} day ago	vor {} Tag
+{} week ago	vor {} Woche
+{} weeks ago	vor {} Wochen
+{} month ago	vor {} Monat
+{} months ago	vor {} Monaten
+{} year ago	vor {} Jahr
+{} years ago	vor {} Jahren
 Just now	Gerade eben
 Yesterday	Gestern
 {} was moved or deleted.	{} wurde verschoben oder gelöscht.
@@ -3191,7 +3193,6 @@ A drawing of this part or assembly, with its standard views.	Eine Zeichnung dies
 Units, graphics, colors and the like (Tools > Options).	Einheiten, Grafik, Farben und Ähnliches (Extras > Optionen).
 The keys and mouse buttons (Help).	Die Tasten und Maustasten (Hilfe).
 The version, and whether a newer one is out (Help).	Die Version und ob es eine neuere gibt (Hilfe).
-Report a bug (opens GitHub)	Fehler melden (öffnet GitHub)
 in the browser. Click for more about it.	im Browser. Klicken für mehr dazu.
 ncCreateCAD {} is out; this is {}. Click to update.	ncCreateCAD {} ist verfügbar; dies ist {}. Zum Aktualisieren klicken.
 ncCreateCAD {} is the newest version. Click for more about it.	ncCreateCAD {} ist die neueste Version. Klicken für mehr dazu.

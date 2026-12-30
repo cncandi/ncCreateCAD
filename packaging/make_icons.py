@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the application icons from crates/app/assets/app_logo.png (needs Pillow)."""
+"""Make the application icons from the logo in crates/app/assets (needs Pillow)."""
 import io
 import struct
 from pathlib import Path
@@ -15,7 +15,8 @@ def draw(size):
     """The logo, centered on a clear square with a small margin."""
     big = max(size * 4, 512)
     tile = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    logo = Image.open(ASSETS / "app_logo.png").convert("RGBA")
+    # (Without its letters where they could not be read.)
+    logo = Image.open(ASSETS / ("app_logo_small.png" if size <= 40 else "app_logo.png")).convert("RGBA")
     room = big * 98 // 100
     k = room / max(logo.width, logo.height)
     w, h = round(logo.width * k), round(logo.height * k)
@@ -55,7 +56,7 @@ def main():
         draw(size).save(ICONS / f"{size}.png", optimize=True)
     draw(256).save(ASSETS / "icon.png", optimize=True)
     # For the Windows installer.
-    draw(256).save(ROOT / "packaging/windows/nccreatecad.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    draw(256).save(ROOT / "packaging/windows/nccreatecad.ico", append_images=[draw(s) for s in (16, 24, 32, 48, 64, 128)], sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     # A compiled Windows resource: the linker takes it as it is.
     res = struct.pack("<IIHHHHIHHII", 0, 32, 0xFFFF, 0, 0xFFFF, 0, 0, 0, 0, 0, 0)
     sizes = (16, 20, 24, 32, 40, 48, 64, 128, 256)

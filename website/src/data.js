@@ -5,7 +5,6 @@ export const WINDOWS_ZIP = `${LATEST}/download/nccreatecad-windows-x64.zip`
 export const LINUX = `${LATEST}/download/nccreatecad-linux-x64.tar.gz`
 // The browser version, served by functions/app.
 export const WEB_APP = '/app/'
-export const KOFI = 'https://ko-fi.com/mendyliv'
 export const VERSION = __VERSION__
 
 // In the order of a real part: each is a row of the feature tree.

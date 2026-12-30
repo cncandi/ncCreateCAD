@@ -15,7 +15,6 @@ mod cut;
 mod dim_tags;
 mod history;
 mod about;
-mod donate;
 mod drawing;
 mod equations_ui;
 mod evaluate;

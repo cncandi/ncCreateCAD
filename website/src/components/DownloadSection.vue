@@ -1,6 +1,5 @@
 <script setup>
-import { KOFI, LATEST, LINUX, REPO, VERSION, WEB_APP, WINDOWS, WINDOWS_ZIP } from '../data'
-import CupIcon from './CupIcon.vue'
+import { LATEST, LINUX, REPO, VERSION, WEB_APP, WINDOWS, WINDOWS_ZIP } from '../data'
 </script>
 
 <template>
@@ -30,16 +29,5 @@ import CupIcon from './CupIcon.vue'
     <p class="mt-5">
       Older versions are on the <a class="link link-secondary" :href="LATEST.replace('/latest', '')">releases page</a>. To build it yourself, see the <a class="link link-secondary" :href="`${REPO}#build-from-source`">README</a>.
     </p>
-
-    <div class="sky mt-14 grid items-center gap-6 rounded border border-base-300 p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:p-10">
-      <div>
-        <h2 class="text-3xl">Help with the development</h2>
-        <p class="mt-3 max-w-[65ch] leading-relaxed">ncCreateCAD is based on Mendy CAD. A donation here goes to the developer of Mendy CAD, not to the makers of ncCreateCAD.</p>
-      </div>
-      <div class="flex flex-wrap gap-3">
-        <a :href="KOFI" target="_blank" rel="noopener" class="btn btn-neutral"><CupIcon />Support on Ko-fi</a>
-        <a :href="`${REPO}/issues`" class="btn btn-outline">Report a bug</a>
-      </div>
-    </div>
   </section>
 </template>

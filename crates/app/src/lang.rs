@@ -106,6 +106,12 @@ pub fn translate(text: &str, l: u8) -> Option<String> {
 }
 
 fn said(t: &str, deep: u8) -> Option<String> {
+    // "Part · 5 minutes ago"
+    if t.contains(" · ") {
+        let mut any = false;
+        let all: Vec<String> = t.split(" · ").map(|p| said(p, deep).inspect(|_| any = true).unwrap_or_else(|| p.into())).collect();
+        return any.then(|| all.join(" · "));
+    }
     whole(t).or_else(|| filled(t, deep)).or_else(|| parts(t)).or_else(|| several(t, deep))
 }
 
@@ -358,6 +364,8 @@ mod tests {
         assert_eq!(de("Body 2 of 5").as_deref(), Some("Körper 2 von 5"));
         assert_eq!(de("The dome could not be made: The face has no size.").as_deref(), Some("Die Kuppel konnte nicht erzeugt werden: Die Fläche hat keine Größe."));
         assert_eq!(de("The sketch is empty. Select a sketch.").as_deref(), Some("Die Skizze ist leer. Skizze auswählen."));
+        assert_eq!(de("Part · 5 minutes ago").as_deref(), Some("Teil · vor 5 Minuten"));
+        assert_eq!(de("Drawing · 1 hour ago").as_deref(), Some("Zeichnung · vor 1 Stunde"));
         // Names stay, and so do numbers.
         for t in ["Sketch1", "Boss-Extrude2", "12.5 mm", "", "Something nobody translated", "Cover of the box", "D1@Sketch1"] {
             assert_eq!(de(t), None, "{t}");

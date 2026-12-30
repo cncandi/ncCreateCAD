@@ -44,7 +44,7 @@ pub fn brand(ui: &mut egui::Ui, bar: &mut TitleBar) {
     titlebar::drag_area(ui, bar, r, "brand_drag");
     if let Some(t) = picture(ui.ctx(), "menu_banner", MENU_BANNER) {
         let uv = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        ui.painter().image(t.id(), egui::Rect::from_center_size(r.center(), vec2(148.0, 14.0)), uv, Color32::WHITE);
+        ui.painter().image(t.id(), egui::Rect::from_center_size(r.center(), vec2(148.0, 22.0)), uv, Color32::WHITE);
     }
 }
 
@@ -240,7 +240,7 @@ pub fn hero(ui: &egui::Ui, mid: egui::Pos2, w: f32) {
 
 /// New Part, New Assembly and Open, centered at a place.
 fn begin(ui: &egui::Ui, cad: &mut Cad, mid: egui::Pos2) {
-    let size = vec2(158.0, 44.0);
+    let size = vec2(176.0, 44.0);
     for (i, (text, icon)) in [("New Part", Icon::Part), ("New Assembly", Icon::Assembly), ("Open...", Icon::Open)].into_iter().enumerate() {
         let r = egui::Rect::from_center_size(pos2(mid.x + (i as f32 - 1.0) * (size.x + 14.0), mid.y), size);
         let resp = ui.interact(r, egui::Id::new(("home_button", text)), egui::Sense::click());

@@ -647,9 +647,6 @@ pub struct Cad {
     pub keys: Option<crate::shortcuts::Editor>,
     /// Flat Pattern DXF was clicked.
     pub export_flat: bool,
-    pub donate: bool,
-    /// Show the code to scan with GCash.
-    pub donate_qr: bool,
     pub options: Option<Box<crate::prefs_ui::Draft>>,
     /// A question that is open, what was answered so far, and what asked.
     pub prompt: Option<crate::prompt::Prompt>,
@@ -957,8 +954,6 @@ impl Default for Cad {
             shortcuts: false,
             keys: None,
             export_flat: false,
-            donate: false,
-            donate_qr: false,
             options: None,
             notice: None,
             relation_note: None,

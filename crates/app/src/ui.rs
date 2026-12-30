@@ -304,7 +304,7 @@ pub fn ui_system(
     // ---- input routing ----
     let pos = ctx.pointer_latest_pos();
     let over_layer = pos.and_then(|p| ctx.layer_id_at(p)).is_some_and(is_ui_layer);
-    layout.pointer_over_ui = cad.prompt.is_some() || cad.notice.is_some() || cad.donate || pos.is_none_or(|p| !vp.contains(p)) || over_layer || ctx.egui_is_using_pointer() && !buttons.pressed(MouseButton::Middle);
+    layout.pointer_over_ui = cad.prompt.is_some() || cad.notice.is_some() || pos.is_none_or(|p| !vp.contains(p)) || over_layer || ctx.egui_is_using_pointer() && !buttons.pressed(MouseButton::Middle);
     layout.over_selector = !recording && !cad.in_drawing && !cad.home && crate::view_selector::show(&ctx, &painter, vp, &vi, &mut cad, !layout.pointer_over_ui);
     if !layout.pointer_over_ui && !layout.over_selector && !recording && touch.gesture.is_none() {
         crate::cursor::badge(&ctx, &cad, vp);
@@ -315,7 +315,7 @@ pub fn ui_system(
     if layout.pointer_over_ui && !tree_hover && matches!(cad.hover, Some(Sel::Feature(_))) {
         cad.hover = None;
     }
-    layout.keyboard_free = !ctx.egui_wants_keyboard_input() && cad.prompt.is_none() && cad.keys.is_none() && !cad.donate;
+    layout.keyboard_free = !ctx.egui_wants_keyboard_input() && cad.prompt.is_none() && cad.keys.is_none();
     if buttons.just_pressed(MouseButton::Middle) {
         layout.mid_drag_started_in_vp = !layout.pointer_over_ui;
     }
@@ -5977,7 +5977,6 @@ fn popups(ctx: &egui::Context, cad: &mut Cad, vi: &ViewInfo) {
     loading_window(ctx, cad);
     crate::stored::window(ctx, cad);
     crate::stored::name_window(ctx, cad);
-    crate::donate::window(ctx, cad);
     crate::print::window(ctx, cad);
     crate::about::window(ctx, cad);
     crate::about::shortcuts(ctx, cad);
