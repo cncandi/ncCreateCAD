@@ -297,12 +297,13 @@ pub fn menu(ui: &mut egui::Ui) {
     });
 }
 
-/// The browser keeps no options, but the language and the keys, among its files.
+/// The browser keeps no options, but the language, the keys and the icons, among its files.
 pub const KEPT: &str = "settings:";
 
 pub fn keep() {
     if crate::platform::WEB {
-        let text = serde_json::json!({ "language": ALL[crate::prefs::get().language as usize].1, "keys": crate::shortcuts::text() }).to_string();
+        let p = crate::prefs::get();
+        let text = serde_json::json!({ "language": ALL[p.language as usize].1, "keys": crate::shortcuts::text(), "icon_size": p.icon_size, "icon_text": p.icon_text }).to_string();
         crate::platform::with_host(|h| {
             (h.files_put)(KEPT, &text, Box::new(|r| {
                 if let Err(e) = r {
@@ -317,11 +318,15 @@ pub fn load_from_browser() {
     crate::platform::with_host(|h| {
         (h.files_get)(KEPT, Box::new(|r| {
             let Some(v) = r.ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return };
+            let mut p = crate::prefs::get();
             if let Some(i) = ALL.iter().position(|a| Some(a.1) == v["language"].as_str()) {
-                let mut p = crate::prefs::get();
                 p.language = i as u8;
-                let _ = crate::prefs::set(p);
             }
+            if let Some(s) = v["icon_size"].as_u64() {
+                p.icon_size = s.min(255) as u8;
+            }
+            p.icon_text = v["icon_text"].as_bool().unwrap_or(p.icon_text);
+            let _ = crate::prefs::set(p);
             crate::shortcuts::take_text(v["keys"].as_str().unwrap_or_default());
             crate::platform::wake();
         }))

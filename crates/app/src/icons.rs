@@ -1,7 +1,7 @@
 //! Vector icons drawn with the egui painter (our own artwork, in the spirit
 //! of a CAD toolbar: grey bodies, yellow highlights, blue sketch lines).
 
-use bevy_egui::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use bevy_egui::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -1555,26 +1555,22 @@ pub fn picture_button(ui: &mut egui::Ui, search_icon: Icon, size: f32, label: Op
 
 /// A toolbar button without its background; `picture` draws its icon.
 fn bare_button_with(ui: &mut egui::Ui, icon: Icon, size: f32, label: Option<&str>, enabled: bool, tip: &str, picture: impl FnOnce(&egui::Painter, Rect)) -> egui::Response {
+    use crate::toolbars;
     // As wide as its text, which is centered under the icon.
     let color = if enabled { Color32::from_rgb(30, 30, 30) } else { Color32::GRAY };
-    let galley = label.map(|l| {
-        let mut job = egui::text::LayoutJob::simple(l.to_string(), egui::FontId::proportional(10.5), color, f32::INFINITY);
-        job.halign = egui::Align::Center;
-        ui.painter().layout_job(job)
-    });
-    let label_h = if label.is_some() { 32.0 } else { 0.0 };
-    let w = galley.as_ref().map_or(size + 6.0, |g| (g.size().x + 10.0).max(size + 16.0).max(60.0));
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(w, size + 6.0 + label_h), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    // (Those with a label are in the CommandManager, which may show none.)
+    let galley = label.filter(|_| toolbars::text()).map(|l| toolbars::label_galley(ui, l, color));
+    let w = if label.is_some() { toolbars::button_width(size, galley.as_ref().map(|g| g.size().x)) } else { size + 6.0 };
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(w, toolbars::button_height(size, galley.is_some())), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     // Search Commands knows it, and may have chosen it.
     let chosen = crate::search::note(label, tip, Some(icon), enabled);
     crate::search::click_if(&mut resp, chosen);
     let painter = ui.painter_at(rect);
-    let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 3.0 + size / 2.0), Vec2::splat(size));
-    picture(&painter, icon_rect);
+    picture(&painter, toolbars::icon_rect(rect, size));
     if let Some(g) = galley {
         painter.galley(pos2(rect.center().x, rect.top() + size + 5.0), g, color);
     }
-    resp.on_hover_text(tip)
+    toolbars::tip(resp, label, tip)
 }
 
 /// The picture for a menu item, found from its words, like the icons

@@ -22,6 +22,7 @@ mod extra_ui;
 mod field_eq;
 mod hardware;
 mod search;
+mod toolbars;
 mod topbar;
 mod font_pick;
 mod home;

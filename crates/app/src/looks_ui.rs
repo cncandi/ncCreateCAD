@@ -1041,10 +1041,11 @@ fn decal_fields(ui: &mut egui::Ui, cad: &mut Cad, id: u32) {
 
 /// Edit Appearance and Apply Scene, above the model.
 pub fn toolbar(ui: &mut egui::Ui, cad: &mut Cad) {
-    if icon_button(ui, Icon::Appearance, 20.0, None, matches!(cad.look_edit.as_deref(), Some(Edit::Look { .. })), true, "Edit Appearance").clicked() {
+    let size = crate::toolbars::scaled(20.0);
+    if icon_button(ui, Icon::Appearance, size, None, matches!(cad.look_edit.as_deref(), Some(Edit::Look { .. })), true, "Edit Appearance").clicked() {
         start_look(cad, selected_level(cad));
     }
-    let r = icon_button(ui, Icon::Scene, 20.0, None, false, true, "Apply Scene");
+    let r = icon_button(ui, Icon::Scene, size, None, false, true, "Apply Scene");
     egui::Popup::menu(&r).show(|ui| {
         let now = looks::scene_of(cad).name;
         for (g, list) in scenes() {

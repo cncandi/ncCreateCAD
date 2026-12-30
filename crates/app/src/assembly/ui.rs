@@ -225,7 +225,7 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut 
                 });
             });
             ui.separator();
-            let q = |ui: &mut egui::Ui, i: Icon, on: bool, tip: &str| icon_button(ui, i, 18.0, None, false, on, tip).clicked() && on;
+            let q = |ui: &mut egui::Ui, i: Icon, on: bool, tip: &str| icon_button(ui, i, crate::toolbars::menu_bar(), None, false, on, tip).clicked() && on;
             if q(ui, Icon::New, true, "New (Ctrl+N)") {
                 commands::new_doc(cad);
             }
@@ -267,21 +267,22 @@ fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
         Some(Pm { draft: Draft::Move(d), .. }) => Some(d.rotate),
         _ => None,
     });
-    egui::Panel::top("asm_cmdmgr").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
+    let big = crate::toolbars::size();
+    let bar = egui::Panel::top("asm_cmdmgr").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
         if cad.asm.as_ref().is_some_and(|a| a.locked()) {
             ui.disable();
         }
         egui::ScrollArea::horizontal().id_salt("asm_cm_scroll").auto_shrink([false, true]).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.set_min_height(68.0);
+                ui.set_min_height(crate::toolbars::row_height());
                 if studies {
-                    crate::sim::ribbon(ui, cad, 30.0);
+                    crate::sim::ribbon(ui, cad, big);
                     return;
                 } else if render {
-                    crate::photo::ribbon(ui, cad, 30.0);
+                    crate::photo::ribbon(ui, cad, big);
                     return;
                 }
-                let b = |ui: &mut egui::Ui, i: Icon, label: &str, on: bool, tip: &str| icon_button(ui, i, 30.0, Some(label), on, true, tip).clicked();
+                let b = |ui: &mut egui::Ui, i: Icon, label: &str, on: bool, tip: &str| icon_button(ui, i, big, Some(label), on, true, tip).clicked();
                 if !evaluate {
                     if b(ui, Icon::InsertPart, "Insert\nComponents", false, "Adds an existing part or subassembly.") {
                         insert(cad);
@@ -304,12 +305,12 @@ fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
                     let labels = ["Linear Component\nPattern", "Circular Component\nPattern", "Pattern Driven\nComponent Pattern", "Sketch Driven\nComponent Pattern", "Curve Driven\nComponent Pattern", "Chain Component\nPattern", "Mirror\nComponents"];
                     let items: Vec<(Icon, &str, &str)> = Repeat::ALL.iter().zip(labels).map(|(r, l)| (repeat_kind_icon(*r), l, r.tip())).collect();
                     let on: Vec<bool> = Repeat::ALL.iter().map(|r| open_pattern == Some(*r)).collect();
-                    if let Some(i) = crate::ui::flyout_pick(ui, &mut cad.fly, "asm_pattern", true, 30.0, &items, &on) {
+                    if let Some(i) = crate::ui::flyout_pick(ui, &mut cad.fly, "asm_pattern", true, big, &items, &on) {
                         if on[i] { cancel(cad) } else { start_pattern(cad, Repeat::ALL[i], None) }
                     }
                     let items = [(Icon::Move, "Move\nComponent", "Moves components: dragged, along X, Y, Z or an edge, by distances, or to a place."), (Icon::Rotate, "Rotate\nComponent", "Turns components: dragged, about an edge or axis, or by angles about X, Y and Z.")];
                     let on = [moving == Some(false), moving == Some(true)];
-                    if let Some(i) = crate::ui::flyout_pick(ui, &mut cad.fly, "asm_move", true, 30.0, &items, &on) {
+                    if let Some(i) = crate::ui::flyout_pick(ui, &mut cad.fly, "asm_move", true, big, &items, &on) {
                         if on[i] { cancel(cad) } else { super::start_move(cad, i == 1) }
                     }
                     ui.separator();
@@ -373,6 +374,7 @@ fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
             }
         });
     });
+    crate::toolbars::context_menu(&bar.response);
 }
 
 /// FeatureManager tree, or the PropertyManager of the open command.

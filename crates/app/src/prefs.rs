@@ -28,6 +28,11 @@ pub struct Prefs {
     /// Tablet mode (fingers on a touch screen): 0 Auto (when the browser
     /// says fingers are the pointer), 1 On, 2 Off.
     pub tablet: u8,
+    /// Icons of the CommandManager, in points: one of `toolbars::SIZES`. The
+    /// other toolbars go with it.
+    pub icon_size: u8,
+    /// Text below them.
+    pub icon_text: bool,
     // ---- display ----
     pub style: u8,
     pub perspective: bool,
@@ -119,6 +124,8 @@ pub const DEFAULT: Prefs = Prefs {
     language: if cfg!(test) { 0 } else { crate::lang::DE },
     theme: 0,
     tablet: 0,
+    icon_size: crate::toolbars::MEDIUM,
+    icon_text: true,
     style: 0,
     perspective: false,
     planes: false,
@@ -312,6 +319,7 @@ impl Prefs {
             f => f.clamp(15, 240),
         };
         self.theme = self.theme.min(2);
+        self.icon_size = crate::toolbars::nearest(self.icon_size);
         // 3 was German while there were ten languages.
         self.language = if self.language == 3 { crate::lang::DE } else { self.language.min(1) };
         c(&mut self.zoom_speed, 0.2, 4.0, 1.0);

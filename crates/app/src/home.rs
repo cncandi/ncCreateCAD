@@ -123,10 +123,10 @@ pub fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, bar: &mut TitleBar, quit: &mut
                 });
             });
             ui.separator();
-            if icon_button(ui, Icon::New, 18.0, None, false, true, "New (Ctrl+N)").clicked() {
+            if icon_button(ui, Icon::New, crate::toolbars::menu_bar(), None, false, true, "New (Ctrl+N)").clicked() {
                 commands::new_doc(cad);
             }
-            if icon_button(ui, Icon::Open, 18.0, None, false, true, "Open (Ctrl+O)").clicked() {
+            if icon_button(ui, Icon::Open, crate::toolbars::menu_bar(), None, false, true, "Open (Ctrl+O)").clicked() {
                 commands::open_doc(cad);
             }
             #[cfg(not(target_arch = "wasm32"))]

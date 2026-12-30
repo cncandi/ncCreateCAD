@@ -678,7 +678,7 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
             });
             ui.separator();
             // Quick access toolbar
-            let q = |ui: &mut egui::Ui, i: Icon, tip: &str| icon_button(ui, i, 18.0, None, false, true, tip).clicked();
+            let q = |ui: &mut egui::Ui, i: Icon, tip: &str| icon_button(ui, i, crate::toolbars::menu_bar(), None, false, true, tip).clicked();
             if q(ui, Icon::New, "New (Ctrl+N)") {
                 commands::new_doc(cad);
             }
@@ -689,10 +689,10 @@ fn menu_bar(ui: &mut egui::Ui, cad: &mut Cad, kernel: &KernelRes, bar: &mut Titl
                 commands::save_doc(cad, false);
             }
             let (back, forth) = (!cad.undo.is_empty(), !cad.redo.is_empty());
-            if icon_button(ui, Icon::Undo, 18.0, None, false, back, "Undo (Ctrl+Z)").clicked() {
+            if icon_button(ui, Icon::Undo, crate::toolbars::menu_bar(), None, false, back, "Undo (Ctrl+Z)").clicked() {
                 cad.undo();
             }
-            if icon_button(ui, Icon::Redo, 18.0, None, false, forth, "Redo (Ctrl+Y)").clicked() {
+            if icon_button(ui, Icon::Redo, crate::toolbars::menu_bar(), None, false, forth, "Redo (Ctrl+Y)").clicked() {
                 cad.redo();
             }
             if q(ui, Icon::Rebuild, "Rebuild (Ctrl+B)") {
@@ -781,11 +781,11 @@ pub fn sketch_button(cad: &mut Cad) {
 // ---------------------------------------------------------------------
 
 fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
-    egui::Panel::top("cmdmgr").frame(egui::Frame::new().fill(PANEL_BG).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| {
+    let bar = egui::Panel::top("cmdmgr").frame(egui::Frame::new().fill(PANEL_BG).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, Color32::from_rgb(205, 208, 214)))).show(ui, |ui| {
         // Too wide for a tablet: it can be dragged sideways.
         let scroll = egui::ScrollArea::horizontal().id_salt("cm_scroll").auto_shrink([false, true]);
         scroll.show(ui, |ui| ui.horizontal(|ui| {
-            ui.set_min_height(68.0);
+            ui.set_min_height(crate::toolbars::row_height());
             let shown = cad.cm_tab;
             crate::search::set_tab(Some(shown as u8));
             ribbon_tab(ui, cad, shown);
@@ -821,18 +821,19 @@ fn command_manager(ui: &mut egui::Ui, cad: &mut Cad) {
             }
         });
     });
+    crate::toolbars::context_menu(&bar.response);
 }
 
 /// The buttons of one ribbon tab.
 fn ribbon_tab(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
     ribbon_tab_own(ui, cad, tab);
     // The plugins' buttons put in this tab, after its own.
-    crate::plugins::ribbon(ui, tab.name(), 30.0);
+    crate::plugins::ribbon(ui, tab.name(), crate::toolbars::size());
 }
 
 fn ribbon_tab_own(ui: &mut egui::Ui, cad: &mut Cad, tab: CmTab) {
     let in_sketch = cad.sketch.is_some();
-    let big = 30.0;
+    let big = crate::toolbars::size();
     let tool = cad.sketch.as_ref().map(|s| s.tool);
     match tab {
         CmTab::Features => {
@@ -5737,38 +5738,39 @@ fn hide_show(ui: &mut egui::Ui, cad: &mut Cad, word: &str) {
 }
 
 fn heads_up_toolbar(ctx: &egui::Context, vp: ERect, cad: &mut Cad) {
-    egui::Area::new("headsup".into()).fixed_pos(pos2(vp.center().x - 146.0, vp.top() + 6.0)).order(egui::Order::Background).show(ctx, |ui| {
+    let size = crate::toolbars::scaled(20.0);
+    egui::Area::new("headsup".into()).fixed_pos(pos2(vp.center().x - 146.0 * size / 20.0, vp.top() + 6.0)).order(egui::Order::Background).show(ctx, |ui| {
         egui::Frame::new().fill(Color32::from_rgba_unmultiplied(250, 250, 252, 225)).corner_radius(4).stroke(Stroke::new(1.0, Color32::from_rgb(200, 204, 210))).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if icon_button(ui, Icon::Fit, 20.0, None, false, true, "Zoom to Fit (F)").clicked() {
+                if icon_button(ui, Icon::Fit, size, None, false, true, "Zoom to Fit (F)").clicked() {
                     cad.view_requests.push(ViewRequest::Fit);
                 }
-                if icon_button(ui, Icon::Section, 20.0, None, cad.eval.section.is_some(), true, "Section View").clicked() {
+                if icon_button(ui, Icon::Section, size, None, cad.eval.section.is_some(), true, "Section View").clicked() {
                     cad.eval.toggle_section();
                 }
                 if cad.eval.section.is_some() {
                     let mut p = crate::prefs::get();
-                    if icon_button(ui, Icon::Badged(&Icon::Section, crate::icons::Badge::Eye), 20.0, None, p.section_rest, true, "Show the Part Cut Away").clicked() {
+                    if icon_button(ui, Icon::Badged(&Icon::Section, crate::icons::Badge::Eye), size, None, p.section_rest, true, "Show the Part Cut Away").clicked() {
                         p.section_rest = !p.section_rest;
                         let _ = crate::prefs::set(p);
                     }
                 }
-                if icon_button(ui, Icon::PrevView, 20.0, None, false, true, "Previous View").clicked() {
+                if icon_button(ui, Icon::PrevView, size, None, false, true, "Previous View").clicked() {
                     cad.view_requests.push(ViewRequest::Previous);
                 }
                 ui.separator();
-                let r = icon_button(ui, Icon::ViewCube, 20.0, None, cad.orientation_popup, true, "View Orientation (Space)");
+                let r = icon_button(ui, Icon::ViewCube, size, None, cad.orientation_popup, true, "View Orientation (Space)");
                 if r.clicked() {
                     cad.orientation_popup = !cad.orientation_popup;
                 }
-                let r = icon_button(ui, Icon::Display, 20.0, None, false, true, "Display Style");
+                let r = icon_button(ui, Icon::Display, size, None, false, true, "Display Style");
                 egui::Popup::menu(&r).show(|ui| {
                     crate::icons::display_styles(ui, &mut cad.display);
                     ui.separator();
                     crate::icons::menu_check(ui, &mut cad.perspective, Icon::Perspective, "Perspective");
                 });
-                let r = icon_button(ui, Icon::Eye, 20.0, None, false, true, "Hide/Show Items");
+                let r = icon_button(ui, Icon::Eye, size, None, false, true, "Hide/Show Items");
                 egui::Popup::menu(&r).show(|ui| {
                     hide_show(ui, cad, "View ");
                 });

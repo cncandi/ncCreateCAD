@@ -362,14 +362,14 @@ fn menu_bar(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad, bar: &mut TitleBar,
             });
             ui.separator();
             for (i, tip, a) in [(Icon::New, "New (Ctrl+N)", Act::New), (Icon::Open, "Open (Ctrl+O)", Act::Open), (Icon::Save, "Save (Ctrl+S)", Act::Save)] {
-                if icon_button(ui, i, 18.0, None, false, true, tip).clicked() {
+                if icon_button(ui, i, crate::toolbars::menu_bar(), None, false, true, tip).clicked() {
                     *act = a;
                 }
             }
-            if icon_button(ui, Icon::Undo, 18.0, None, false, !dwg.undo.is_empty(), "Undo (Ctrl+Z)").clicked() {
+            if icon_button(ui, Icon::Undo, crate::toolbars::menu_bar(), None, false, !dwg.undo.is_empty(), "Undo (Ctrl+Z)").clicked() {
                 *act = Act::Undo;
             }
-            if icon_button(ui, Icon::Redo, 18.0, None, false, !dwg.redo.is_empty(), "Redo (Ctrl+Y)").clicked() {
+            if icon_button(ui, Icon::Redo, crate::toolbars::menu_bar(), None, false, !dwg.redo.is_empty(), "Redo (Ctrl+Y)").clicked() {
                 *act = Act::Redo;
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -391,10 +391,10 @@ fn model_views(ui: &mut egui::Ui, dwg: &mut Dwg) {
 }
 
 fn command_manager(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad) {
-    egui::Panel::top("dwg_cmdmgr").frame(egui::Frame::new().fill(Color32::from_rgb(240, 241, 243)).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
+    let bar = egui::Panel::top("dwg_cmdmgr").frame(egui::Frame::new().fill(Color32::from_rgb(240, 241, 243)).inner_margin(egui::Margin { left: 6, right: 6, top: 4, bottom: 0 }).stroke(Stroke::new(1.0, LINE))).show(ui, |ui| {
         egui::ScrollArea::horizontal().id_salt("dwg_cm").auto_shrink([false, true]).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.set_min_height(68.0);
+                ui.set_min_height(crate::toolbars::row_height());
                 if dwg.format {
                     super::format::buttons(ui, dwg);
                     return;
@@ -466,6 +466,7 @@ fn command_manager(ui: &mut egui::Ui, dwg: &mut Dwg, cad: &mut Cad) {
             }
         });
     });
+    crate::toolbars::context_menu(&bar.response);
 }
 
 fn tab(ui: &mut egui::Ui, name: &str, on: bool) -> egui::Response {
@@ -478,18 +479,31 @@ pub(super) fn picture_button(ui: &mut egui::Ui, label: &str, t: Option<Tool>, on
 }
 
 fn picture_response(ui: &mut egui::Ui, label: &str, t: Option<Tool>, on: bool, tip: &str) -> egui::Response {
+    button(ui, label, on, tip, |p, r| tool_picture(p, r, t))
+}
+
+/// A button of the CommandManager; `picture` draws its icon.
+pub(super) fn button(ui: &mut egui::Ui, label: &str, on: bool, tip: &str, picture: impl FnOnce(&egui::Painter, egui::Rect)) -> egui::Response {
+    use crate::toolbars;
+    let size = toolbars::size() - 2.0;
     // As wide as its text: German words are longer.
-    let mut job = egui::text::LayoutJob::simple(label.to_string(), FontId::proportional(10.5), Color32::from_rgb(30, 30, 30), 110.0);
-    job.halign = egui::Align::Center;
-    let galley = ui.painter().layout_job(job);
-    let (r, resp) = ui.allocate_exact_size(vec2((galley.size().x + 8.0).max(68.0), 66.0), Sense::click());
+    let galley = toolbars::text().then(|| {
+        let mut job = egui::text::LayoutJob::simple(label.to_string(), FontId::proportional(10.5), Color32::from_rgb(30, 30, 30), 110.0);
+        job.halign = egui::Align::Center;
+        ui.painter().layout_job(job)
+    });
+    let w = galley.as_ref().map_or(size + 12.0, |g| (g.size().x + 8.0).max(68.0).max(size + 16.0));
+    let (r, resp) = ui.allocate_exact_size(vec2(w, toolbars::button_height(size, galley.is_some())), Sense::click());
     if on || resp.hovered() {
         let (fill, line) = if on { (Color32::from_rgb(204, 228, 247), Color32::from_rgb(120, 170, 220)) } else { (Color32::from_rgb(229, 241, 251), Color32::from_rgb(160, 200, 235)) };
         ui.painter().rect(r, 3.0, fill, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     }
-    tool_picture(ui.painter(), egui::Rect::from_center_size(pos2(r.center().x, r.top() + 18.0), vec2(28.0, 28.0)), t);
-    ui.painter().galley(pos2(r.center().x, r.top() + 34.0), galley, Color32::BLACK);
-    resp.on_hover_text(tip)
+    let top = if galley.is_some() { 4.0 } else { 3.0 };
+    picture(ui.painter(), egui::Rect::from_center_size(pos2(r.center().x, r.top() + top + size / 2.0), vec2(size, size)));
+    if let Some(g) = galley {
+        ui.painter().galley(pos2(r.center().x, r.top() + size + 6.0), g, Color32::BLACK);
+    }
+    toolbars::tip(resp, Some(label), tip)
 }
 
 fn tool_picture(p: &egui::Painter, r: egui::Rect, t: Option<Tool>) {
@@ -506,7 +520,7 @@ fn tool_picture(p: &egui::Painter, r: egui::Rect, t: Option<Tool>) {
         p.circle_stroke(at(c.0, c.1), r.width() * k, s);
     };
     let word = |c: (f32, f32), size: f32, text: &str| {
-        p.text(at(c.0, c.1), Align2::CENTER_CENTER, text, FontId::proportional(size), Color32::from_rgb(40, 44, 52));
+        p.text(at(c.0, c.1), Align2::CENTER_CENTER, text, FontId::proportional(size * r.width() / 28.0), Color32::from_rgb(40, 44, 52));
     };
     match t {
         None => {

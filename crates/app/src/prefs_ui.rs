@@ -10,6 +10,7 @@ use crate::state::Cad;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     General,
+    Toolbars,
     Display,
     Colors,
     View,
@@ -25,8 +26,9 @@ pub enum Page {
     Appearance,
 }
 
-const SYSTEM: [(Page, &str); 11] = [
+const SYSTEM: [(Page, &str); 12] = [
     (Page::General, "General"),
+    (Page::Toolbars, "Toolbars"),
     (Page::Display, "Display"),
     (Page::Colors, "Colors"),
     (Page::View, "View"),
@@ -258,7 +260,7 @@ pub fn finish(cad: &mut Cad, d: &Draft) {
         cad.set_status(format!("The options could not be saved: {e}"));
     }
     let (p, b) = (&d.p, &d.before);
-    if p.language != b.language {
+    if (p.language, p.icon_size, p.icon_text) != (b.language, b.icon_size, b.icon_text) {
         crate::lang::keep();
     }
     // For what is open, too; but only what was changed here.
@@ -297,6 +299,7 @@ fn reset(d: &mut Draft) {
                 prefs::follow_theme(p, "");
             }
         }
+        Page::Toolbars => (p.icon_size, p.icon_text) = (n.icon_size, n.icon_text),
         Page::Display => {
             (p.style, p.perspective, p.planes, p.relations, p.triad, p.origin, p.antialias, p.edge_width, p.sketch_width, p.brightness, p.shine, p.quality) = (n.style, n.perspective, n.planes, n.relations, n.triad, n.origin, n.antialias, n.edge_width, n.sketch_width, n.brightness, n.shine, n.quality);
             (p.floor_grid, p.view_cube, p.view_selector, p.section_rest, p.section_hatch) = (n.floor_grid, n.view_cube, n.view_selector, n.section_rest, n.section_hatch);
@@ -519,6 +522,11 @@ fn page(ui: &mut egui::Ui, cad: &mut Cad, d: &mut Draft) {
             if let Some(dir) = crate::recent::dir() {
                 note(ui, &format!("Settings are kept in {}", dir.display()));
             }
+        }
+        Page::Toolbars => {
+            head(ui, "Toolbars");
+            crate::toolbars::page(ui, p);
+            note(ui, "A right-click on the CommandManager changes both as well.");
         }
         Page::Display => {
             head(ui, "Display style");

@@ -54,21 +54,13 @@ pub(super) fn buttons(ui: &mut egui::Ui, dwg: &mut Dwg) {
         }
     });
     ui.separator();
-    let (r, resp) = ui.allocate_exact_size(vec2(68.0, 66.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(r, 3.0, Color32::from_rgb(229, 241, 251));
-    }
-    check(ui.painter(), pos2(r.center().x, r.top() + 17.0));
-    for (i, l) in ["Exit", "Sheet Format"].into_iter().enumerate() {
-        ui.painter().text(pos2(r.center().x, r.top() + 34.0 + 13.0 * i as f32), egui::Align2::CENTER_TOP, l, egui::FontId::proportional(10.5), Color32::from_rgb(30, 30, 30));
-    }
-    if resp.on_hover_text("Back to the sheet").clicked() {
+    if super::ui::button(ui, "Exit\nSheet Format", false, "Back to the sheet", |p, r| check(p, r.center(), r.width() / 28.0)).clicked() {
         dwg.edit_format(false);
     }
 }
 
-fn check(p: &egui::Painter, c: Pos2) {
-    p.add(egui::Shape::line(vec![c + vec2(-10.0, 0.0), c + vec2(-3.0, 8.0), c + vec2(11.0, -9.0)], Stroke::new(4.0, Color32::from_rgb(30, 150, 60))));
+fn check(p: &egui::Painter, c: Pos2, k: f32) {
+    p.add(egui::Shape::line(vec![c + k * vec2(-10.0, 0.0), c + k * vec2(-3.0, 8.0), c + k * vec2(11.0, -9.0)], Stroke::new(4.0 * k, Color32::from_rgb(30, 150, 60))));
 }
 
 /// The confirmation corner.
@@ -76,7 +68,7 @@ pub(super) fn corner(ui: &mut egui::Ui, dwg: &mut Dwg, area: egui::Rect) {
     let r = egui::Rect::from_min_size(pos2(area.right() - 56.0, area.top() + 12.0), vec2(44.0, 40.0));
     let resp = ui.interact(r, egui::Id::new("format_corner"), Sense::click());
     ui.painter().rect(r, 4.0, if resp.hovered() { Color32::from_rgb(222, 240, 226) } else { Color32::from_rgb(244, 246, 248) }, Stroke::new(1.0, Color32::from_rgb(150, 190, 160)), egui::StrokeKind::Inside);
-    check(ui.painter(), r.center());
+    check(ui.painter(), r.center(), 1.0);
     if resp.on_hover_text("Exit Sheet Format").clicked() {
         dwg.edit_format(false);
     }
