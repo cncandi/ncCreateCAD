@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The logo of ncCreateCAD, after the program symbol of NCcreate: writes the SVGs
+"""The logo of ncCreateCAD with its own icon (icon.png): writes the SVGs
 and the pictures made from them. Needs rsvg-convert, Inter and Pillow; then run
 packaging/make_icons.py."""
+import base64
 import io
 import subprocess
 from pathlib import Path
@@ -12,18 +13,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ASSETS = ROOT / "crates/app/assets"
 NAVY, BLUE, WHITE = "#151D28", "#2DA9ED", "#FFFFFF"
-NC = f'''<path fill="none" stroke="{WHITE}" stroke-width="9" d="M50 58V21M50 58L82.04 76.5M50 58L17.96 76.5"/>
-    <g fill="{WHITE}"><circle cx="50" cy="21" r="13"/><circle cx="82.04" cy="76.5" r="13"/><circle cx="17.96" cy="76.5" r="13"/></g><circle cx="50" cy="58" r="19" fill="#F5A04D"/>'''
+ICON = base64.b64encode((HERE / "icon.png").read_bytes()).decode()
 
 
 def tile(small=False):
-    top, cad = (184, "") if small else (170, f'<text x="128" y="233" text-anchor="middle" font-family="Inter Display" font-weight="800" font-size="62" letter-spacing="7" fill="{NAVY}">CAD</text>')
-    k = 1.75 if small else 1.6
+    """The own icon of ncCreateCAD (the one of the DTR Zentrale) on a white tile."""
     return f'''<clipPath id="t"><rect width="256" height="256" rx="44"/></clipPath>
-  <g clip-path="url(#t)"><rect width="256" height="256" fill="{NAVY}"/><rect y="{top}" width="256" height="{256 - top}" fill="{BLUE}"/>
-  <g transform="translate(128 {top / 2 + 2}) scale({k}) translate(-50 -48.7)">
-    {NC}
-  </g>{cad}</g>'''
+  <g clip-path="url(#t)"><rect width="256" height="256" fill="{WHITE}"/><image width="256" height="256" href="data:image/png;base64,{ICON}"/></g>'''
 
 
 def word(x, y, size, ink=NAVY):
