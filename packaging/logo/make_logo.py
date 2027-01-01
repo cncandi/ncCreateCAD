@@ -12,16 +12,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ASSETS = ROOT / "crates/app/assets"
 NAVY, BLUE, WHITE = "#151D28", "#2DA9ED", "#FFFFFF"
-NC = f'''<path fill="{WHITE}" d="M19.4 72.9H49.2L96.1 135.1V72.9H128V187.4H96.7L50.8 127.6V187.4H19.4Z"/>
-    <path fill="none" stroke="{BLUE}" stroke-width="31.6" d="M226.1 103.9A43.4 43.4 0 1 0 226.1 157.3"/>'''
+NC = f'''<path fill="none" stroke="{WHITE}" stroke-width="9" d="M50 58V21M50 58L82.04 76.5M50 58L17.96 76.5"/>
+    <g fill="{WHITE}"><circle cx="50" cy="21" r="13"/><circle cx="82.04" cy="76.5" r="13"/><circle cx="17.96" cy="76.5" r="13"/></g><circle cx="50" cy="58" r="19" fill="#F5A04D"/>'''
 
 
 def tile(small=False):
     top, cad = (184, "") if small else (170, f'<text x="128" y="233" text-anchor="middle" font-family="Inter Display" font-weight="800" font-size="62" letter-spacing="7" fill="{NAVY}">CAD</text>')
-    k = 0.93 if small else 0.84
+    k = 1.75 if small else 1.6
     return f'''<clipPath id="t"><rect width="256" height="256" rx="44"/></clipPath>
   <g clip-path="url(#t)"><rect width="256" height="256" fill="{NAVY}"/><rect y="{top}" width="256" height="{256 - top}" fill="{BLUE}"/>
-  <g transform="translate(128 {top / 2 + 2}) scale({k}) translate(-130.5 -130.2)">
+  <g transform="translate(128 {top / 2 + 2}) scale({k}) translate(-50 -48.7)">
     {NC}
   </g>{cad}</g>'''
 
